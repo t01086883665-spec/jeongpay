@@ -1950,8 +1950,14 @@ $("#wNoGo").onclick = () => openShop($("#wNo").value);
 $("#wNo").onkeydown = e => { if (e.key === "Enter") $("#wNoGo").click(); };
 $("#wTopup").onclick = () => go("charge");
 $("#cBack").onclick = () => go("wallet");
-$("#cChips").innerHTML = [5000, 10000, 20000, 30000, 50000].map(v => `<button class="chip" data-v="${v}">${(v / 10000 >= 1 ? v / 10000 + "만" : v / 1000 + "천")}원</button>`).join("");
-$("#cChips").querySelectorAll(".chip").forEach(c => c.onclick = () => { $("#cAmt").value = c.dataset.v; });
+$("#cChips").innerHTML = [5000, 10000, 20000, 30000, 50000].map(v => `<button class="chip" data-v="${v}">+${(v / 10000 >= 1 ? v / 10000 + "만" : v / 1000 + "천")}원</button>`).join("") + `<button class="chip" data-v="0">지우기</button>`;
+$("#cChips").querySelectorAll(".chip").forEach(c => c.onclick = () => {
+  const v = Number(c.dataset.v);
+  if (v === 0) { $("#cAmt").value = ""; return; }
+  const sum = (Number($("#cAmt").value) || 0) + v;
+  if (sum > 200000) { $("#cAmt").value = 200000; return toast("한 번에 최대 20만원까지 충전할 수 있어요"); }
+  $("#cAmt").value = sum;
+});
 $("#cReq").onclick = async () => {
   const m = me(); const amt = Number($("#cAmt").value);
   if (!amt || amt % RULE.TOPUP_STEP !== 0 || amt > 200000) return toast("1,000원 단위로 입력하세요 (최대 20만원)");
