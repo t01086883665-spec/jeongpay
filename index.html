@@ -147,7 +147,26 @@
     <h1>정페이</h1>
     <p id="gateSub">정터(情터) 결제 · 흥정 기록 앱</p>
   </div>
-  <div class="card">
+  <div class="card" id="gLoginCard" hidden>
+    <h2>로그인</h2>
+    <label>이름</label><input type="text" id="lName" maxlength="20" placeholder="홍길동" autocomplete="off">
+    <label>학번</label><input type="text" id="lStu" inputmode="numeric" maxlength="12" placeholder="예) 2026110001" autocomplete="off">
+    <div style="height:12px"></div>
+    <button class="btn" id="lGo">로그인</button>
+    <button class="btn ghost" id="lToSignup" style="margin-top:8px">처음이에요 · 회원가입</button>
+    <p class="muted center" style="font-size:12px;margin:10px 0 0">가입한 이름과 학번만 넣으면 어느 폰에서든 내 지갑으로 들어가요.</p>
+  </div>
+  <div class="card" id="gSignupCard" hidden>
+    <h2>회원가입</h2>
+    <label>학번</label><input type="text" id="sgStu" inputmode="numeric" maxlength="12" placeholder="예) 2026110001" autocomplete="off">
+    <label>이름</label><input type="text" id="sgName" maxlength="20" placeholder="홍길동" autocomplete="off">
+    <label>전화번호 <span class="hint">환전·환불 확인용</span></label><input type="tel" id="sgPhone" inputmode="tel" maxlength="13" placeholder="010-1234-5678" autocomplete="tel">
+    <label>학과 <span class="hint">선택</span></label><input type="text" id="sgDept" maxlength="30" placeholder="예) 미디어영상학과" autocomplete="off">
+    <div style="height:12px"></div>
+    <button class="btn" id="sgGo">가입하기</button>
+    <button class="btn ghost" id="sgToLogin" style="margin-top:8px">이미 가입했어요 · 로그인</button>
+  </div>
+  <div class="card" id="gOldCard">
     <h2>이름·전화번호로 시작</h2>
     <label>이름</label><input type="text" id="gName" maxlength="20" placeholder="홍길동" autocomplete="off">
     <label>전화번호 <span class="hint">같은 번호면 어느 폰에서든 같은 지갑 · 환전·정산 확인용</span></label><input type="tel" id="gSid" inputmode="tel" maxlength="13" placeholder="010-1234-5678" autocomplete="tel">
@@ -1778,11 +1797,13 @@ const me = () => byId(S.users, S.me?.id) || S.me;
 const myItems = () => S.items.filter(i => i.sellerId === S.me?.id && i.status !== "삭제").sort((a, b) => a.no - b.no);
 const isPay = t => t.type === "pay" && !t.cancelled;
 const nowIso = () => new Date().toISOString();
+const BUYER_AUTH = APP === "buyer" || APP === "all"; // 손님용: 이름+학번 로그인
 
 function setupApp() {
   const t = { all: ["情 정페이", "정터(情터) 결제 · 흥정 기록 앱 (통합 데모)"], buyer: ["情 정페이", "정터(情터) 손님용 · 잔액 확인 · QR로 사기"], seller: ["情 정페이 셀러", "정터(情터) 셀러용 · 물건 등록 · 흥정 확정"], admin: ["情 정페이 환전소", ""] }[APP] || ["情 정페이", ""];
   $("#appTitle").textContent = t[0]; $("#gateSub").textContent = t[1]; document.title = t[0];
   $("#gShopWrap").hidden = APP !== "seller";
+  if (BUYER_AUTH) { $("#gOldCard").hidden = true; showGate("login"); $("#tabLogout").innerHTML = '<span class="ic">↪︎</span>로그아웃'; }
   if (APP === "all") { $("#tabAdmin").hidden = location.hash !== "#admin"; window.addEventListener("hashchange", () => { if (location.hash === "#admin") { $("#tabAdmin").hidden = false; if (S.me) go("admin"); } }); }
   else document.querySelectorAll("nav.tabs button[data-go]").forEach(b => b.hidden = b.dataset.go !== ({ buyer: "wallet", seller: "seller", admin: "admin" })[APP]);
   if (APP === "admin") { $("#tabs").hidden = false; $("#tabLogout").hidden = true; go("admin"); }
@@ -1822,6 +1843,37 @@ $("#gGo").onclick = async () => {
   const u = { id: uid(), name, sid, balance: 0, isSeller: false, createdAt: nowIso() };
   await S.be.add("users", u); enter(u);
 };
+/* 손님용: 회원가입(학번·이름·전화번호·학과) / 로그인(이름·학번) */
+function showGate(which) { $("#gLoginCard").hidden = which !== "login"; $("#gSignupCard").hidden = which !== "signup"; }
+const normStu = v => String(v || "").replace(/\s/g, "");
+function clearGate() { ["#gName", "#gSid", "#lName", "#lStu", "#sgStu", "#sgName", "#sgPhone", "#sgDept"].forEach(s => { const e = $(s); if (e) e.value = ""; }); if (BUYER_AUTH) showGate("login"); }
+$("#lToSignup").onclick = () => { $("#sgName").value = $("#lName").value; $("#sgStu").value = $("#lStu").value; showGate("signup"); };
+$("#sgToLogin").onclick = () => { $("#lName").value = $("#sgName").value; $("#lStu").value = $("#sgStu").value; showGate("login"); };
+$("#lStu").onkeydown = e => { if (e.key === "Enter") $("#lGo").click(); };
+$("#lGo").onclick = async () => {
+  const name = $("#lName").value.trim(), stu = normStu($("#lStu").value);
+  if (!name || !stu) return toast("이름과 학번을 입력하세요");
+  if (!_usersLoaded) return toast("잠시만요, 회원 정보를 불러오는 중이에요");
+  const u = S.users.find(x => x.stuNo === stu);
+  if (!u) { if (await ask(`학번 ${stu}로 가입된 정보가 없어요.\n회원가입할까요?`, { okText: "회원가입" })) { $("#sgStu").value = stu; $("#sgName").value = name; showGate("signup"); } return; }
+  if (u.name !== name) return toast("이름과 학번이 맞지 않아요. 다시 확인해 주세요");
+  enter(u); toast(`${u.name}님, 어서 오세요`);
+};
+$("#sgGo").onclick = async () => {
+  const stu = normStu($("#sgStu").value), name = $("#sgName").value.trim(), phone = normPhone($("#sgPhone").value), dept = $("#sgDept").value.trim();
+  if (!stu || !name || !phone) return toast("학번·이름·전화번호를 입력하세요 (학과는 선택)");
+  if (!/^\d{4,12}$/.test(stu)) return toast("학번은 숫자만 입력해 주세요");
+  if (!/^01\d{8,9}$/.test(phone.replace(/-/g, ""))) return toast("전화번호를 다시 확인해 주세요 (010-1234-5678)");
+  if (!_usersLoaded) return toast("잠시만요, 회원 정보를 불러오는 중이에요");
+  if (S.users.some(x => x.stuNo === stu)) { toast("이미 가입된 학번이에요. 로그인해 주세요"); $("#lStu").value = stu; $("#lName").value = name; return showGate("login"); }
+  const byPhone = S.users.find(x => x.sid === phone);
+  if (byPhone && byPhone.stuNo) return toast("이 전화번호는 다른 학번으로 가입돼 있어요. 환전소에 문의해 주세요");
+  if (byPhone && byPhone.name !== name) return toast(`이 번호는 "${byPhone.name}"님으로 등록돼 있어요. 이름을 확인해 주세요`);
+  if (!(await ask(`이 정보로 가입할까요?\n\n학번: ${stu}\n이름: ${name}\n전화번호: ${phone}\n학과: ${dept || "(입력 안 함)"}\n\n다음부터는 이름 + 학번으로 로그인해요.`, { okText: "가입하기" }))) return;
+  if (byPhone) { await S.be.update("users", byPhone.id, { stuNo: stu, dept }); enter({ ...byPhone, stuNo: stu, dept }); return toast("가입 완료! 기존 지갑과 연결했어요"); }
+  const u = { id: uid(), name, sid: phone, stuNo: stu, dept, balance: 0, isSeller: false, createdAt: nowIso() };
+  await S.be.add("users", u); enter(u); toast("가입 완료!");
+};
 async function becomeSeller(u, shop) {
   if (u.isSeller && u.sellerNo) { if (shop && !u.shopName) await S.be.update("users", u.id, { shopName: shop }); return; }
   await S.be.transact(async t => {
@@ -1832,10 +1884,10 @@ async function becomeSeller(u, shop) {
   });
 }
 function enter(u) { S.me = u; if (APP === "all" && location.hash === "#admin") { $("#tabAdmin").hidden = false; S.screen = "admin"; } if (APP === "seller") { S.screen = "seller"; becomeSeller(u, S.pendingShop).catch(e => toast("셀러 등록 실패: " + e.message)); S.pendingShop = null; } LS.set("jp_me_" + APP, { id: u.id, name: u.name, sid: u.sid }); $("#tabs").hidden = false; go(S.screen === "gate" ? "wallet" : S.screen); render(); if (S.qrShop && S.tryQrOpen) setTimeout(S.tryQrOpen, 400); }
-$("#tabLogout").onclick = async () => { if (await ask("이 기기에서 나갈까요? 잔액은 같은 전화번호로 다시 들어오면 그대로예요.", { okText: "나가기" })) { LS.del("jp_me_" + APP); S.me = null; $("#gName").value = ""; $("#gSid").value = ""; $("#buyCard").hidden = true; S.buyItem = null; $("#tabs").hidden = true; go("gate"); render(); } };
+$("#tabLogout").onclick = async () => { if (await ask(BUYER_AUTH ? "로그아웃할까요? 이름 + 학번으로 다시 로그인하면 잔액은 그대로예요." : "이 기기에서 나갈까요? 잔액은 같은 전화번호로 다시 들어오면 그대로예요.", { okText: BUYER_AUTH ? "로그아웃" : "나가기" })) { LS.del("jp_me_" + APP); S.me = null; clearGate(); $("#buyCard").hidden = true; S.buyItem = null; $("#tabs").hidden = true; go("gate"); render(); } };
 
 function forceLogout() {
-  LS.del("jp_me_" + APP); S.me = null; S.buyItem = null; $("#buyCard").hidden = true; $("#gName").value = ""; $("#gSid").value = "";
+  LS.del("jp_me_" + APP); S.me = null; S.buyItem = null; $("#buyCard").hidden = true; clearGate();
   if (APP !== "admin") { $("#tabs").hidden = true; go("gate"); toast("데이터가 초기화돼서 다시 가입해 주세요"); }
 }
 function go(name) {
@@ -1856,7 +1908,7 @@ function render() {
   if (S.me && S.users.length === 0 && _usersLoaded) { forceLogout(); return; }
   if (S.me && _usersLoaded && S.users.length && !byId(S.users, S.me.id)) { forceLogout(); return; }
   const m = me();
-  $("#whoBox").innerHTML = m ? `<b>${esc(m.name)}</b><br>${esc(m.sid)}` : "";
+  $("#whoBox").innerHTML = m ? `<b>${esc(m.name)}</b><br>${esc(BUYER_AUTH && m.stuNo ? m.stuNo : m.sid)}` : "";
   if (APP === "admin") { if (S.adminOpen) renderAdmin(); return; }
   if (!m) return;
   $("#tabSeller").hidden = APP === "all" ? !m.isSeller : APP !== "seller";
@@ -2228,7 +2280,7 @@ function renderAdmin() {
   const refWait = pend.filter(r => r.type === "refund" && r.byAdmin);
   $("#aReqCount").textContent = $("#aReqCount2").textContent = reqs.length || "";
   $("#aRefCount").textContent = $("#aRefCount2").textContent = refReqs.length || "";
-  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b><span class="no">${esc(r.buyerName)} · ${esc(r.sid)}</span></div>
+  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b><span class="no">${esc(r.buyerName)} · ${(() => { const uu = byId(S.users, r.buyerId); return uu?.stuNo ? esc(uu.stuNo) + " · " : ""; })()}${esc(r.sid)}</span></div>
     <div class="sub">${r.type === "topup" ? "현금 받았는지 확인 후 승인" : r.type === "refund" ? (r.byAdmin ? "손님이 앱에서 동의하면 처리돼요" : "손님에게 현금 돌려준 뒤 승인 (잔액에서 차감)") : "현금 내준 후 승인 (잔액 0으로)"} · ${hm(r.createdAt)}</div>
     <div class="row" style="margin-top:8px">${btns}</div></div>`;
   const okBtns = `<button class="btn ok small appr">승인</button><button class="btn ghost small rej">거절</button>`;
@@ -2252,7 +2304,7 @@ function renderAdmin() {
     toast("손님에게 취소 요청을 보냈어요");
   });
   const users = S.users.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
-  $("#aUserPick").innerHTML = users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + "] " : ""}${esc(u.name)} (${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
+  $("#aUserPick").innerHTML = users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + "] " : ""}${esc(u.name)} (${u.stuNo ? esc(u.stuNo) + " · " : ""}${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
   const pays = S.txns.filter(isPay), tops = S.txns.filter(t => t.type === "topup"), refs = S.txns.filter(t => t.type === "refund");
   $("#aUsers").textContent = S.users.length; $("#aItems").textContent = S.items.filter(i => i.status !== "삭제").length; $("#aSold").textContent = pays.length;
   $("#aCharged").textContent = won(tops.reduce((a, t) => a + t.amount, 0) - refs.reduce((a, t) => a + t.amount, 0)); $("#aRev").textContent = won(pays.reduce((a, t) => a + t.amount, 0));
@@ -2291,7 +2343,7 @@ function csv(name, rows) {
 }
 $("#aCsvTx").onclick = () => csv("정페이_거래.csv", [["시각", "종류", "손님", "셀러", "물건번호", "물건", "정가", "금액", "할인"], ...S.txns.map(t => [t.at, t.type, t.buyerName, shopOf(t.sellerId, t.sellerName), t.itemNo, t.itemName, t.listPrice, t.amount, t.discount])]);
 $("#aCsvItems").onclick = () => csv("정페이_물건.csv", [["번호", "물건", "셀러", "정가", "상태", "판매가"], ...S.items.sort((a, b) => a.no - b.no).map(i => [i.no, i.name, shopOf(i.sellerId, i.sellerName), i.price, i.status, i.soldPrice])]);
-$("#aCsvUsers").onclick = () => csv("정페이_회원.csv", [["이름", "전화번호", "셀러번호", "가게(팀)", "잔액"], ...S.users.map(u => [u.name, u.sid, u.sellerNo ? pad3(u.sellerNo) : "", u.sellerNo ? (u.shopName || u.name) : "", u.balance])]);
+$("#aCsvUsers").onclick = () => csv("정페이_회원.csv", [["이름", "학번", "학과", "전화번호", "셀러번호", "가게(팀)", "잔액"], ...S.users.map(u => [u.name, u.stuNo || "", u.dept || "", u.sid, u.sellerNo ? pad3(u.sellerNo) : "", u.sellerNo ? (u.shopName || u.name) : "", u.balance])]);
 $("#pinSave").onclick = async () => {
   const a = $("#pinNew").value.trim(), b = $("#pinNew2").value.trim();
   if (!/^\d{4,8}$/.test(a)) return toast("PIN은 4~8자리 숫자");
