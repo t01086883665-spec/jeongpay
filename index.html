@@ -1687,12 +1687,15 @@ window.QRCode={toCanvas:function(canvas,text,opt){opt=opt||{};var t=1,qr;for(;t<
 /* ============================================================
    정페이 — 정터 결제·흥정 기록 앱
    규칙: 정가 ≤ 50,000원 · 흥정가는 셀러가 입력(≤ 정가) · 할인 합계 = 흥정 점수
-   백엔드: Firebase Firestore(여러 폰 공용) / 데모(이 기기 localStorage)
+   백엔드: Cloudflare(여러 폰 공용, 기본) / Firebase Firestore(예비) / 데모(이 기기 localStorage)
    ============================================================ */
 const RULE = { MAX_PRICE: 50000, UNIT: 100, MAX_ITEMS: 20, ADMIN_PIN: "1215", TOPUP_STEP: 1000 };
 // ▼ 운영 시 여기에 Firebase 설정을 넣으면 모든 폰이 자동으로 서버 모드로 켜집니다.
 const APP = (() => { const a = "auto"; if (a !== "auto") return a; const q = new URLSearchParams(location.search).get("app"); return ["seller", "admin", "all"].includes(q) ? q : "buyer"; })(); // buyer | seller | admin | auto(?app=)
 const BUYER_URL = ""; // 셀러 QR이 가리킬 손님 앱 주소 (빈 값이면 현재 주소에서 추정)
+// ▼ 서버 선택: "cloudflare"(기본) 또는 "firebase"(예비). 문제가 생기면 "firebase"로 바꿔 다시 올리면 돼요.
+const BACKEND = "cloudflare";
+const CLOUDFLARE_WS = "wss://jeongpay.t01086883665.workers.dev/ws"; // 예: "wss://jeongpay.이름.workers.dev/ws"
 const FIREBASE_CONFIG = { apiKey: "AIzaSyBiXYRHQySCVcXyPUzTErfu_F560aga-sM", authDomain: "jeongpay-4878a.firebaseapp.com", projectId: "jeongpay-4878a", storageBucket: "jeongpay-4878a.firebasestorage.app", messagingSenderId: "538482744184", appId: "1:538482744184:web:651f07e2ae467ce425068d" }; // 예: { apiKey:"...", authDomain:"...", projectId:"...", appId:"..." }
 
 const $ = s => document.querySelector(s);
@@ -1755,6 +1758,92 @@ function makeLocalBackend() {
   };
 }
 
+function makeCloudflareBackend(wsUrl) {
+  // Cloudflare 서버(WebSocket 하나)로 모든 폰이 같은 데이터를 봄
+  const cache = {}; [...COLLS, "meta"].forEach(c => cache[c] = new Map()); // c -> id -> { v, doc }
+  const subs = {};
+  const pending = new Map(); // rid -> { msg, resolve, reject }
+  let ws = null, open = false, ready = false, retry = 0, pingT = null, gotSnap = false;
+  let readyResolve; const readyP = new Promise(r => readyResolve = r);
+  const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
+  const emit = c => { if (!COLLS.includes(c)) return; const rows = [...cache[c].values()].map(x => clone(x.doc)); (subs[c] || []).forEach(cb => cb(rows)); };
+  const emitAll = () => COLLS.forEach(emit);
+  const putLocal = (c, id, v, doc) => { if (!cache[c]) return false; const cur = cache[c].get(id); if (cur && cur.v >= v) return false; if (doc == null) cache[c].delete(id); else cache[c].set(id, { v, doc }); return true; };
+  const setStatus = on => { const b = document.querySelector("#modeBadge"); if (b) { b.textContent = on ? "LIVE" : "연결 중…"; b.classList.toggle("live", on); } };
+
+  function connect() {
+    try { ws = new WebSocket(wsUrl); } catch (e) { return later(); }
+    gotSnap = false;
+    ws.onopen = () => { open = true; retry = 0; ws.send(JSON.stringify({ op: "hello" })); clearInterval(pingT); pingT = setInterval(() => { try { ws.send("ping"); } catch {} }, 25000); };
+    ws.onmessage = ev => {
+      if (ev.data === "pong") return;
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === "snap") {
+        if (!gotSnap) { gotSnap = true; Object.values(cache).forEach(x => x.clear()); }
+        m.docs.forEach(d => cache[d.c]?.set(d.id, { v: d.v, doc: d.doc }));
+      } else if (m.t === "ready") {
+        if (!gotSnap) Object.values(cache).forEach(x => x.clear());
+        ready = true; setStatus(true); emitAll(); readyResolve();
+        for (const [, p] of pending) { try { ws.send(JSON.stringify(p.msg)); } catch {} } // 끊긴 동안 못 보낸 요청 다시 보내기 (서버가 중복 처리 막음)
+      } else if (m.t === "up") {
+        if (putLocal(m.c, m.id, m.v, m.doc)) emit(m.c);
+      } else if (m.t === "wiped") {
+        Object.values(cache).forEach(x => x.clear()); emitAll();
+      } else if (m.rid && pending.has(m.rid)) {
+        const p = pending.get(m.rid); pending.delete(m.rid);
+        if (m.t === "ok") p.resolve(m.res || {});
+        else if (m.t === "conflict") { (m.docs || []).forEach(d => { const cur = cache[d.c]?.get(d.id); if (!cur || cur.v < d.v || d.v === 0) { if (d.doc == null) cache[d.c]?.delete(d.id); else cache[d.c]?.set(d.id, { v: d.v, doc: d.doc }); } }); p.resolve({ conflict: true }); }
+        else p.reject(new Error(m.msg || "서버 오류"));
+      }
+    };
+    ws.onclose = () => { open = false; ready = false; clearInterval(pingT); setStatus(false); later(); };
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  }
+  function later() { const wait = Math.min(10000, 500 * 2 ** retry++) + Math.random() * 500; setTimeout(connect, wait); }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (!ws || ws.readyState > 1)) { retry = 0; connect(); } });
+
+  function call(msg, timeoutMs = 20000) {
+    msg.rid = msg.rid || uid() + uid();
+    return new Promise((resolve, reject) => {
+      const p = { msg, resolve, reject }; pending.set(msg.rid, p);
+      if (open && ready) { try { ws.send(JSON.stringify(msg)); } catch {} }
+      setTimeout(() => { if (pending.has(msg.rid)) { pending.delete(msg.rid); reject(new Error("서버 응답이 없어요 — 인터넷 연결을 확인하고 다시 해 주세요")); } }, timeoutMs);
+    });
+  }
+
+  connect();
+  return {
+    name: "cloudflare",
+    ready: readyP,
+    watch(c, cb) { (subs[c] ||= []).push(cb); if (ready) cb([...cache[c].values()].map(x => clone(x.doc))); },
+    async add(c, doc) { const id = doc.id || uid(); await call({ op: "add", c, doc: { ...doc, id } }); return id; },
+    async update(c, id, patch) { await call({ op: "update", c, id, patch }); },
+    async transact(fn) {
+      await readyP;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const reads = new Map(), writes = [];
+        const key = (c, id) => c + "/" + id;
+        const t = {
+          get: async (c, id) => {
+            const rid = c === "meta" ? "counters" : id; const cur = cache[c]?.get(rid);
+            if (!reads.has(key(c, rid))) reads.set(key(c, rid), { c, id: rid, v: cur?.v || 0 });
+            return cur ? clone(cur.doc) : (c === "meta" ? { itemNo: 0 } : null);
+          },
+          set: (c, id, doc) => { const rid = c === "meta" ? "counters" : id; writes.push({ kind: c === "meta" ? "merge" : "set", c, id: rid, data: clone(doc) }); },
+          update: (c, id, patch) => { const rid = c === "meta" ? "counters" : id; writes.push({ kind: "merge", c, id: rid, data: clone(patch) }); },
+        };
+        const result = await fn(t);
+        if (!writes.length) return result;
+        const r = await call({ op: "tx", reads: [...reads.values()], writes });
+        if (!r.conflict) return result;
+        await new Promise(res => setTimeout(res, 80 + Math.random() * 200)); // 다른 폰과 겹침 → 최신 데이터로 다시
+      }
+      throw new Error("요청이 몰려서 처리하지 못했어요. 잠시 후 다시 해 주세요");
+    },
+    async wipe() { await call({ op: "wipe", pin: (byId(S.settings, "admin")?.pin || RULE.ADMIN_PIN) }); },
+  };
+}
+
 async function makeFirebaseBackend(cfg) {
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js");
   const F = await import("https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js");
@@ -1812,15 +1901,18 @@ function setupApp() {
 async function boot() {
   setupApp();
   const cfg = FIREBASE_CONFIG || LS.get("jp_fbcfg", null);
-  if (cfg) {
+  if (BACKEND === "cloudflare" && /^wss?:\/\//.test(CLOUDFLARE_WS)) {
+    try { S.be = makeCloudflareBackend(CLOUDFLARE_WS); } catch (e) { console.error(e); toast("Cloudflare 연결 실패 → 데모 모드"); }
+  }
+  if (!S.be && cfg) {
     try { S.be = await makeFirebaseBackend(cfg); }
     catch (e) { console.error(e); toast("Firebase 연결 실패 → 데모 모드"); }
   }
   if (!S.be) S.be = makeLocalBackend();
-  const live = S.be.name === "firebase";
-  $("#modeBadge").textContent = live ? "LIVE" : "데모";
+  const live = S.be.name !== "demo";
+  $("#modeBadge").textContent = live ? (S.be.name === "cloudflare" ? "연결 중…" : "LIVE") : "데모";
   $("#modeBadge").classList.toggle("live", live);
-  $("#fbStatus").textContent = live ? "✅ Firebase 연결됨 — 모든 폰이 같은 데이터를 봅니다." : "⚠️ 데모 모드 — 이 기기(브라우저)에만 저장됩니다. 여러 폰에서 쓰려면 Firebase 설정을 넣으세요.";
+  $("#fbStatus").textContent = S.be.name === "cloudflare" ? "✅ Cloudflare 서버 사용 중 — 모든 폰이 같은 데이터를 봅니다. (아래 Firebase 설정은 예비용)" : live ? "✅ Firebase 연결됨 — 모든 폰이 같은 데이터를 봅니다." : "⚠️ 데모 모드 — 이 기기(브라우저)에만 저장됩니다. 여러 폰에서 쓰려면 Firebase 설정을 넣으세요.";
   if (cfg && !FIREBASE_CONFIG) $("#fbCfg").value = JSON.stringify(cfg, null, 2);
   COLLS.forEach(c => S.be.watch(c, rows => { S[c] = rows; if (c === "users") _usersLoaded = true; render(); }));
   if (APP !== "admin") { const saved = LS.get("jp_me_" + APP, null); if (saved) enter(saved); }
@@ -2378,7 +2470,7 @@ $("#aSeed").onclick = async () => {
   toast("예시 셀러 2명·물건 4개 추가");
 };
 $("#aWipe").onclick = async () => {
-  const live = S.be.name === "firebase";
+  const live = S.be.name !== "demo";
   if (!(await ask(`${live ? "서버의" : "이 기기의"} 정페이 데이터를 전부 지울까요?\n가입자·셀러 번호·물건·충전/결제 기록·랭킹·PIN이 모두 사라지고 되돌릴 수 없어요.`, { okText: "다음" }))) return;
   const v = await ask("정말 지우려면 '초기화'라고 입력하세요", { input: "", okText: "전부 삭제", text: true });
   if (v == null || String(v).trim() !== "초기화") return toast("취소했어요");
