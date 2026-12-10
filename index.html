@@ -107,16 +107,24 @@
   .subnav .gear{margin-left:auto}
   .desk-only{display:none!important}
   #aBody .apanel{display:none}
-  #aBody[data-view=req] .apanel[data-panel=req],#aBody[data-view=refund] .apanel[data-panel=refund],#aBody[data-view=stat] .apanel[data-panel=stat],#aBody[data-view=set] .apanel[data-panel=set]{display:block}
+  #aBody[data-view=req] .apanel[data-panel=req],#aBody[data-view=refund] .apanel[data-panel=refund],#aBody[data-view=stat] .apanel[data-panel=stat],#aBody[data-view=set] .apanel[data-panel=set],#aBody[data-view=sellers] .apanel[data-panel=sellers],#aBody[data-view=buyers] .apanel[data-panel=buyers]{display:block}
+  .mrow{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--panel)}
+  .mrow .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .mrow .top b{font-size:16px}
+  .mrow .sub{color:var(--muted);font-size:13px;margin-top:3px;line-height:1.5}
+  .mrow details{margin-top:6px;font-size:13px} .mrow summary{cursor:pointer;color:var(--accent);font-weight:700}
+  .mrow table{font-size:13px;margin-top:4px}
+  .msearch{display:flex;gap:8px;align-items:center;margin-bottom:10px} .msearch input{flex:1}
   /* ---- 넓은 화면 (노트북·PC) ---- */
   @media (min-width:1000px){
     main{max-width:1280px;padding:18px 24px 90px}
     nav.tabs{left:50%;right:auto;transform:translateX(-50%);width:min(720px,100%);border-radius:14px 14px 0 0;border:1px solid var(--bar-line);border-bottom:0}
     .desk-only{display:inline-flex!important}
     .subnav .mob-only{display:none}
-    #aBody:not([data-view=set]) .agrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start}
-    #aBody:not([data-view=set]) .agrid .apanel{display:block}
-    #aBody[data-view=set] .agrid{display:none}
+    #aBody:not([data-view=set]):not([data-view=sellers]):not([data-view=buyers]) .agrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start}
+    #aBody:not([data-view=set]):not([data-view=sellers]):not([data-view=buyers]) .agrid .apanel{display:block}
+    #aBody[data-view=set] .agrid,#aBody[data-view=sellers] .agrid,#aBody[data-view=buyers] .agrid{display:none}
+    #aBody .mgmt{max-width:980px}
     #aBody .setgrid{grid-template-columns:1fr 1fr;gap:16px;align-items:start}
     #aBody[data-view=set] .setgrid{display:grid}
     #aBody #aLog{max-height:420px;overflow:auto}
@@ -320,6 +328,8 @@
       <button data-ap="req" class="mob-only on">요청 <span class="badge" id="aReqCount"></span></button>
       <button data-ap="refund" class="mob-only">충전 취소 <span class="badge" id="aRefCount"></span></button>
       <button data-ap="stat" class="mob-only">현황</button>
+      <button data-ap="sellers">🏪 셀러 관리 <span class="badge" id="aSelCount"></span></button>
+      <button data-ap="buyers">👤 손님 관리 <span class="badge" id="aBuyCount"></span></button>
       <button data-ap="set" class="gear">⚙️ 설정</button>
     </div>
     <div class="agrid">
@@ -370,6 +380,20 @@
         </div>
       </div>
     </div>
+    <div class="apanel mgmt" data-panel="sellers">
+      <div class="card">
+        <h2>🏪 셀러 아이디 관리 <span class="hint" id="aSelSum"></span></h2>
+        <div class="msearch"><input type="text" id="aSelQ" placeholder="가게 이름 · 이름 · 전화번호 · 셀러 번호 검색"></div>
+        <div id="aSelList"></div>
+      </div>
+    </div>
+    <div class="apanel mgmt" data-panel="buyers">
+      <div class="card">
+        <h2>👤 손님 아이디 관리 <span class="hint" id="aBuySum"></span></h2>
+        <div class="msearch"><input type="text" id="aBuyQ" placeholder="이름 · 학번 · 전화번호 · 학과 검색"></div>
+        <div id="aBuyList"></div>
+      </div>
+    </div>
     <div class="apanel setgrid" data-panel="set">
       <div class="card">
         <h2>데이터 내보내기</h2>
@@ -378,14 +402,6 @@
           <button class="btn ghost small" id="aCsvItems">물건 CSV</button>
           <button class="btn ghost small" id="aCsvUsers">회원 CSV</button>
         </div>
-      </div>
-      <div class="card">
-        <h2>회원 삭제 <span class="hint">잘못·중복 가입, 셀러 참가 취소, 탈퇴 요청</span></h2>
-        <div class="row">
-          <select id="aDelPick"></select>
-          <button class="btn small danger" id="aDelGo" style="flex:0 0 auto">삭제</button>
-        </div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">이름·전화번호·학번을 지우고 목록에서 뺍니다. 안 팔린 물건은 내려가고, 이미 팔린 물건·거래 기록은 남아요. 셀러·물건 번호는 다시 쓰지 않아요.</p>
       </div>
       <div class="card">
         <h2>운영진 PIN 변경 <span class="hint">모든 환전소 기기에 바로 적용</span></h2>
@@ -2019,7 +2035,6 @@ async function deleteAccount(userId, byAdmin) {
   } catch (e) { toast(e.message || "삭제 실패"); }
 }
 document.querySelectorAll(".delMe").forEach(b => b.onclick = () => { const m = me(); if (m) deleteAccount(m.id, false); });
-$("#aDelGo").onclick = () => { const id = $("#aDelPick").value; if (id) deleteAccount(id, true); };
 
 function forceLogout() {
   LS.del("jp_me_" + APP); S.me = null; S.buyItem = null; $("#buyCard").hidden = true; clearGate();
@@ -2408,7 +2423,46 @@ document.querySelectorAll("#aNav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#aNav button").forEach(x => x.classList.toggle("on", x.dataset.ap === b.dataset.ap || (b.dataset.ap === "dash" && x.dataset.ap === "req") || (v === "req" && x.dataset.ap === "dash")));
   window.scrollTo(0, 0);
 });
+/* ---------- 셀러 / 손님 아이디 관리 ---------- */
+const _mgmtOpen = new Set();
+function renderMgmt() {
+  const norm = v => String(v ?? "").toLowerCase().replace(/[\s-]/g, "");
+  const has = (q, ...vals) => !q || vals.some(v => norm(v).includes(q));
+  const sellers = S.users.filter(u => u.sellerNo).sort((a, b) => a.sellerNo - b.sellerNo);
+  const buyers = S.users.filter(u => !u.sellerNo).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  $("#aSelCount").textContent = sellers.length || ""; $("#aBuyCount").textContent = buyers.length || "";
+  const pays = S.txns.filter(isPay);
+  const sq = norm($("#aSelQ").value);
+  const sl = sellers.filter(u => has(sq, u.shopName, u.name, u.sid, pad3(u.sellerNo), u.sellerNo));
+  $("#aSelSum").textContent = `${sellers.length}명 · 물건 ${S.items.filter(i => i.status !== "삭제").length}개`;
+  $("#aSelList").innerHTML = sl.length ? sl.map(u => {
+    const its = S.items.filter(i => i.sellerId === u.id && i.status !== "삭제").sort((a, b) => a.no - b.no);
+    const sold = its.filter(i => i.status === "판매됨").length;
+    const sales = pays.filter(t => t.sellerId === u.id).reduce((a, t) => a + t.amount, 0);
+    return `<div class="mrow" data-uid="${u.id}">
+      <div class="top"><b>No.${pad3(u.sellerNo)} ${esc(u.shopName || u.name)}</b><button class="btn ghost small danger mdel" style="flex:0 0 auto;width:auto">삭제</button></div>
+      <div class="sub">대표 ${esc(u.name)} · ${esc(u.sid || "-")}${u.stuNo ? " · " + esc(u.stuNo) : ""}<br>물건 ${its.length}개 (판매 ${sold}) · 매출 ${won(sales)} · 잔액 <b>${won(u.balance)}</b></div>
+      ${its.length ? `<details ${_mgmtOpen.has(u.id) ? "open" : ""}><summary>등록 물건 보기</summary><table><thead><tr><th>번호</th><th>물건</th><th class="r">정가</th><th>상태</th></tr></thead><tbody>${its.map(i => `<tr><td>${pad3(i.no)}</td><td>${esc(i.name)}</td><td class="r">${won(i.price)}</td><td>${esc(i.status)}</td></tr>`).join("")}</tbody></table></details>` : '<div class="sub">등록한 물건 없음</div>'}
+    </div>`;
+  }).join("") : `<div class="muted">${sellers.length ? "검색 결과 없음" : "아직 셀러가 없어요"}</div>`;
+  const bq = norm($("#aBuyQ").value);
+  const bl = buyers.filter(u => has(bq, u.name, u.stuNo, u.sid, u.dept));
+  $("#aBuySum").textContent = `${buyers.length}명 · 잔액 합계 ${won(buyers.reduce((a, u) => a + (u.balance || 0), 0))}`;
+  $("#aBuyList").innerHTML = bl.length ? bl.map(u => {
+    const n = pays.filter(t => t.buyerId === u.id).length;
+    return `<div class="mrow" data-uid="${u.id}">
+      <div class="top"><b>${esc(u.name)}</b><button class="btn ghost small danger mdel" style="flex:0 0 auto;width:auto">삭제</button></div>
+      <div class="sub">${u.stuNo ? esc(u.stuNo) + " · " : ""}${u.dept ? esc(u.dept) + " · " : ""}${esc(u.sid || "-")}<br>잔액 <b>${won(u.balance)}</b> · 구매 ${n}건</div>
+    </div>`;
+  }).join("") : `<div class="muted">${buyers.length ? "검색 결과 없음" : "아직 손님이 없어요"}</div>`;
+  ["#aSelList", "#aBuyList"].forEach(sel => $(sel).querySelectorAll(".mrow").forEach(row => {
+    row.querySelector(".mdel").onclick = () => deleteAccount(row.dataset.uid, true);
+    const d = row.querySelector("details"); if (d) d.ontoggle = () => d.open ? _mgmtOpen.add(row.dataset.uid) : _mgmtOpen.delete(row.dataset.uid);
+  }));
+}
+$("#aSelQ").oninput = () => renderMgmt(); $("#aBuyQ").oninput = () => renderMgmt();
 function renderAdmin() {
+  renderMgmt();
   const pend = S.requests.filter(r => r.status === "pending").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const reqs = pend.filter(r => r.type === "topup" || r.type === "payout");
   const refReqs = pend.filter(r => r.type === "refund" && !r.byAdmin);
@@ -2439,10 +2493,8 @@ function renderAdmin() {
     toast("손님에게 취소 요청을 보냈어요");
   });
   const users = S.users.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
-  const _delKeep = $("#aDelPick").value, _pickKeep = $("#aUserPick").value;
-  $("#aDelPick").innerHTML = '<option value="">삭제할 회원 선택</option>' + users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + " · No." + pad3(u.sellerNo) + "] " : ""}${esc(u.name)} (${u.stuNo ? esc(u.stuNo) + " · " : ""}${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
+  const _pickKeep = $("#aUserPick").value;
   $("#aUserPick").innerHTML = users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + "] " : ""}${esc(u.name)} (${u.stuNo ? esc(u.stuNo) + " · " : ""}${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
-  if (_delKeep && byId(users, _delKeep)) $("#aDelPick").value = _delKeep;
   if (_pickKeep && byId(users, _pickKeep)) $("#aUserPick").value = _pickKeep;
   const pays = S.txns.filter(isPay), tops = S.txns.filter(t => t.type === "topup"), refs = S.txns.filter(t => t.type === "refund");
   $("#aUsers").textContent = S.users.length; $("#aItems").textContent = S.items.filter(i => i.status !== "삭제").length; $("#aSold").textContent = pays.length;
