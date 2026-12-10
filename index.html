@@ -214,6 +214,7 @@
     <p class="muted" style="font-size:14px;margin:0 0 10px">셀러로 등록하면 물건 등록·QR·흥정 확정 탭이 열립니다. (셀러도 손님으로 살 수 있어요)</p>
     <button class="btn ghost" id="wSellerOn">🏷️ 셀러로 등록</button>
   </div>
+  <div class="center" style="margin:18px 0 6px"><button class="btn ghost small danger delMe" style="width:auto">내 계정 삭제</button></div>
 </section>
 
 <!-- 1-2. 충전 -->
@@ -300,6 +301,7 @@
     <p class="muted" style="font-size:14px;margin:0 0 8px">행사 끝나면 매출을 현금으로 돌려받습니다. 환전소에 가서 요청하세요.</p>
     <button class="btn ghost" id="sPayout">💵 정산 요청 (매출 전액)</button>
   </div>
+  <div class="center" style="margin:18px 0 6px"><button class="btn ghost small danger delMe" style="width:auto">내 계정 삭제</button></div>
 </section>
 
 <!-- 3. 본부 -->
@@ -376,6 +378,14 @@
           <button class="btn ghost small" id="aCsvItems">물건 CSV</button>
           <button class="btn ghost small" id="aCsvUsers">회원 CSV</button>
         </div>
+      </div>
+      <div class="card">
+        <h2>회원 삭제 <span class="hint">잘못·중복 가입, 셀러 참가 취소, 탈퇴 요청</span></h2>
+        <div class="row">
+          <select id="aDelPick"></select>
+          <button class="btn small danger" id="aDelGo" style="flex:0 0 auto">삭제</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">이름·전화번호·학번을 지우고 목록에서 뺍니다. 안 팔린 물건은 내려가고, 이미 팔린 물건·거래 기록은 남아요. 셀러·물건 번호는 다시 쓰지 않아요.</p>
       </div>
       <div class="card">
         <h2>운영진 PIN 변경 <span class="hint">모든 환전소 기기에 바로 적용</span></h2>
@@ -1914,7 +1924,7 @@ async function boot() {
   $("#modeBadge").classList.toggle("live", live);
   $("#fbStatus").textContent = S.be.name === "cloudflare" ? "✅ Cloudflare 서버 사용 중 — 모든 폰이 같은 데이터를 봅니다. (아래 Firebase 설정은 예비용)" : live ? "✅ Firebase 연결됨 — 모든 폰이 같은 데이터를 봅니다." : "⚠️ 데모 모드 — 이 기기(브라우저)에만 저장됩니다. 여러 폰에서 쓰려면 Firebase 설정을 넣으세요.";
   if (cfg && !FIREBASE_CONFIG) $("#fbCfg").value = JSON.stringify(cfg, null, 2);
-  COLLS.forEach(c => S.be.watch(c, rows => { S[c] = rows; if (c === "users") _usersLoaded = true; render(); }));
+  COLLS.forEach(c => S.be.watch(c, rows => { S[c] = c === "users" ? rows.filter(u => !u.deleted) : rows; if (c === "users") _usersLoaded = true; render(); }));
   if (APP !== "admin") { const saved = LS.get("jp_me_" + APP, null); if (saved) enter(saved); }
 }
 
@@ -1979,9 +1989,41 @@ async function becomeSeller(u, shop) {
 function enter(u) { S.me = u; if (APP === "all" && location.hash === "#admin") { $("#tabAdmin").hidden = false; S.screen = "admin"; } if (APP === "seller") { S.screen = "seller"; becomeSeller(u, S.pendingShop).catch(e => toast("셀러 등록 실패: " + e.message)); S.pendingShop = null; } LS.set("jp_me_" + APP, { id: u.id, name: u.name, sid: u.sid }); $("#tabs").hidden = false; go(S.screen === "gate" ? "wallet" : S.screen); render(); if (S.qrShop && S.tryQrOpen) setTimeout(S.tryQrOpen, 400); }
 $("#tabLogout").onclick = async () => { if (await ask(BUYER_AUTH ? "로그아웃할까요? 이름 + 학번으로 다시 로그인하면 잔액은 그대로예요." : "이 기기에서 나갈까요? 잔액은 같은 전화번호로 다시 들어오면 그대로예요.", { okText: BUYER_AUTH ? "로그아웃" : "나가기" })) { LS.del("jp_me_" + APP); S.me = null; clearGate(); $("#buyCard").hidden = true; S.buyItem = null; $("#tabs").hidden = true; go("gate"); render(); } };
 
+/* ---------- 회원 삭제 (환전소: 누구나 / 셀러·손님: 본인만) ---------- */
+async function deleteAccount(userId, byAdmin) {
+  const u0 = byId(S.users, userId); if (!u0) return toast("회원을 찾을 수 없어요");
+  const bal = u0.balance || 0;
+  const label = `${u0.sellerNo ? "[" + (u0.shopName || u0.name) + " · 셀러 No." + pad3(u0.sellerNo) + "] " : ""}${u0.name}`;
+  if (!byAdmin && bal > 0) return toast(`잔액 ${won(bal)}이 남아 있어요. 환전소에서 현금으로 받은 뒤 삭제해 주세요`);
+  const unsold = S.items.filter(i => i.sellerId === userId && i.status === "판매중").length;
+  let msg = byAdmin ? `${label} 회원을 삭제할까요?` : "내 계정을 삭제할까요?";
+  msg += `\n\n· 이름·전화번호·학번이 지워지고 다시 로그인할 수 없어요`;
+  if (unsold) msg += `\n· 안 팔린 물건 ${unsold}개가 목록에서 내려가요`;
+  if (bal > 0) msg += `\n· 남은 잔액 ${won(bal)}은 현금으로 돌려준 것으로 기록돼요`;
+  msg += `\n\n되돌릴 수 없어요.`;
+  if (!(await ask(msg, { okText: "삭제" }))) return;
+  if (!(await ask(byAdmin ? `정말 ${u0.name}님 계정을 삭제할까요?\n마지막 확인이에요.` : "정말 내 계정을 삭제할까요?\n마지막 확인이에요.", { okText: "네, 삭제할게요" }))) return;
+  if (byAdmin && bal > 0 && !(await ask(`${u0.name}님에게 ${won(bal)}을 현금으로 돌려줬나요?`, { okText: "돌려줬어요" }))) return;
+  try {
+    await S.be.transact(async t => {
+      const u = await t.get("users", userId); if (!u || u.deleted) throw new Error("이미 삭제된 회원이에요");
+      const b = u.balance || 0;
+      if (!byAdmin && b > 0) throw new Error(`잔액 ${won(b)}이 남아 있어요. 환전소에서 받은 뒤 삭제해 주세요`);
+      if (b > 0) t.set("txns", uid(), { type: "refund", buyerId: u.id, buyerName: u.name, amount: b, note: "계정 삭제 시 현금 반환", at: nowIso() });
+      t.update("users", u.id, { deleted: true, deletedAt: nowIso(), deletedBy: byAdmin ? "admin" : "self", name: "(삭제된 회원)", sid: "", stuNo: "", dept: "", balance: 0 });
+      S.items.filter(i => i.sellerId === u.id && i.status === "판매중").forEach(i => t.update("items", i.id, { status: "삭제", deletedAt: nowIso() }));
+      S.requests.filter(r => r.status === "pending" && (r.buyerId === u.id || r.sellerId === u.id)).forEach(r => t.update("requests", r.id, { status: "cancel", cancelBy: "deleted" }));
+    });
+    toast(byAdmin ? "삭제했어요" : "계정을 삭제했어요");
+    if (!byAdmin) forceLogout();
+  } catch (e) { toast(e.message || "삭제 실패"); }
+}
+document.querySelectorAll(".delMe").forEach(b => b.onclick = () => { const m = me(); if (m) deleteAccount(m.id, false); });
+$("#aDelGo").onclick = () => { const id = $("#aDelPick").value; if (id) deleteAccount(id, true); };
+
 function forceLogout() {
   LS.del("jp_me_" + APP); S.me = null; S.buyItem = null; $("#buyCard").hidden = true; clearGate();
-  if (APP !== "admin") { $("#tabs").hidden = true; go("gate"); toast("데이터가 초기화돼서 다시 가입해 주세요"); }
+  if (APP !== "admin") { $("#tabs").hidden = true; go("gate"); toast("계정이 삭제됐거나 데이터가 초기화됐어요. 다시 가입해 주세요"); }
 }
 function go(name) {
   S.screen = name;
@@ -2397,7 +2439,11 @@ function renderAdmin() {
     toast("손님에게 취소 요청을 보냈어요");
   });
   const users = S.users.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const _delKeep = $("#aDelPick").value, _pickKeep = $("#aUserPick").value;
+  $("#aDelPick").innerHTML = '<option value="">삭제할 회원 선택</option>' + users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + " · No." + pad3(u.sellerNo) + "] " : ""}${esc(u.name)} (${u.stuNo ? esc(u.stuNo) + " · " : ""}${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
   $("#aUserPick").innerHTML = users.map(u => `<option value="${u.id}">${u.sellerNo ? "[" + esc(shopLabel(u)) + "] " : ""}${esc(u.name)} (${u.stuNo ? esc(u.stuNo) + " · " : ""}${esc(u.sid)}) · ${won(u.balance)}</option>`).join("");
+  if (_delKeep && byId(users, _delKeep)) $("#aDelPick").value = _delKeep;
+  if (_pickKeep && byId(users, _pickKeep)) $("#aUserPick").value = _pickKeep;
   const pays = S.txns.filter(isPay), tops = S.txns.filter(t => t.type === "topup"), refs = S.txns.filter(t => t.type === "refund");
   $("#aUsers").textContent = S.users.length; $("#aItems").textContent = S.items.filter(i => i.status !== "삭제").length; $("#aSold").textContent = pays.length;
   $("#aCharged").textContent = won(tops.reduce((a, t) => a + t.amount, 0) - refs.reduce((a, t) => a + t.amount, 0)); $("#aRev").textContent = won(pays.reduce((a, t) => a + t.amount, 0));
