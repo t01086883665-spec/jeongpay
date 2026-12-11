@@ -396,6 +396,11 @@
     </div>
     <div class="apanel setgrid" data-panel="set">
       <div class="card">
+        <h2>데이터 백업 <span class="hint">행사 중 틈틈이 받아두세요</span></h2>
+        <p class="muted" style="font-size:13px;margin:0 0 8px">가입자·셀러 번호·물건(사진 포함)·요청·충전/결제 기록을 파일 하나로 저장해요. 문제가 생기면 이 파일로 되살릴 수 있어요.</p>
+        <div class="row"><button class="btn small" id="aBackup" style="flex:0 0 auto">💾 백업 파일 받기</button><span class="muted" id="aBackupInfo" style="font-size:12px;align-self:center"></span></div>
+      </div>
+      <div class="card">
         <h2>데이터 내보내기</h2>
         <div class="row">
           <button class="btn ghost small" id="aCsvTx">거래 CSV</button>
@@ -420,8 +425,9 @@
           <button class="btn ghost small" id="fbOff">데모 모드로</button>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="demoTools">
         <h2>데모 도구</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 6px" id="lockNote"></p>
         <div class="row">
           <button class="btn ghost small" id="aSeed">예시 셀러·물건 넣기</button>
           <button class="btn ghost small danger" id="aWipe">전체 데이터 초기화</button>
@@ -1840,6 +1846,7 @@ function makeCloudflareBackend(wsUrl) {
   connect();
   return {
     name: "cloudflare",
+    dump() { const out = []; for (const c of Object.keys(cache)) for (const [id, x] of cache[c]) out.push({ c, id, v: x.v, doc: clone(x.doc) }); return out; },
     ready: readyP,
     watch(c, cb) { (subs[c] ||= []).push(cb); if (ready) cb([...cache[c].values()].map(x => clone(x.doc))); },
     async add(c, doc) { const id = doc.id || uid(); await call({ op: "add", c, doc: { ...doc, id } }); return id; },
@@ -2462,6 +2469,10 @@ function renderMgmt() {
 }
 $("#aSelQ").oninput = () => renderMgmt(); $("#aBuyQ").oninput = () => renderMgmt();
 function renderAdmin() {
+  { const lk = DATA_LOCKED(); const w = $("#aWipe"), sd = $("#aSeed"), n = $("#lockNote");
+    if (w) { w.disabled = lk; w.textContent = lk ? "🔒 전체 초기화 (잠김)" : "전체 데이터 초기화"; }
+    if (sd) sd.disabled = lk;
+    if (n) n.textContent = lk ? "실제 행사 서버라 초기화와 예시 데이터 넣기는 잠겨 있어요. 데이터를 지우려면 셀러 관리·손님 관리에서 한 명씩 삭제하세요." : ""; }
   renderMgmt();
   const pend = S.requests.filter(r => r.status === "pending").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const reqs = pend.filter(r => r.type === "topup" || r.type === "payout");
@@ -2554,7 +2565,22 @@ $("#fbSave").onclick = () => {
   } catch { toast("firebaseConfig = { ... } 모양이 아니에요"); }
 };
 $("#fbOff").onclick = () => { LS.del("jp_fbcfg"); location.reload(); };
+function DATA_LOCKED() { return !!(S.be && S.be.name !== "demo"); } // 실서버: 초기화·예시 데이터 잠금 (행사 데이터 보호)
+$("#aBackup").onclick = () => {
+  let docs;
+  if (S.be.dump) docs = S.be.dump();
+  else { docs = []; for (const c of COLLS) for (const d of (c === "users" ? S.allUsers || S.users : S[c])) docs.push({ c, id: d.id, doc: d }); }
+  const now = new Date(), p2 = n => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}`;
+  const blob = new Blob([JSON.stringify({ app: "jeongpay", backend: S.be.name, exportedAt: now.toISOString(), count: docs.length, docs })], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `정페이_백업_${stamp}.json`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  const cnt = c => docs.filter(d => d.c === c).length;
+  $("#aBackupInfo").textContent = `${p2(now.getHours())}:${p2(now.getMinutes())} 백업 · 회원 ${cnt("users")} · 물건 ${cnt("items")} · 기록 ${cnt("txns")}`;
+  toast("백업 파일을 저장했어요");
+};
 $("#aSeed").onclick = async () => {
+  if (DATA_LOCKED()) return toast("실제 행사 서버라 예시 데이터는 넣을 수 없어요");
   const sellers = [["김수민", "010-1111-2222", "미영상회"], ["권병국", "010-3333-4444", "권병국"]];
   const goods = [["손때 묻은 전공책", 5000], ["자취방 전기포트", 8000], ["학과 굿즈 머그컵", 3000], ["무선 마우스", 12000]];
   for (const [name, sid, shop] of sellers) {
@@ -2568,6 +2594,7 @@ $("#aSeed").onclick = async () => {
   toast("예시 셀러 2명·물건 4개 추가");
 };
 $("#aWipe").onclick = async () => {
+  if (DATA_LOCKED()) return toast("행사 데이터 보호를 위해 전체 초기화는 잠겨 있어요");
   const live = S.be.name !== "demo";
   if (!(await ask(`${live ? "서버의" : "이 기기의"} 정페이 데이터를 전부 지울까요?\n가입자·셀러 번호·물건·충전/결제 기록·랭킹·PIN이 모두 사라지고 되돌릴 수 없어요.`, { okText: "다음" }))) return;
   const v = await ask("정말 지우려면 '초기화'라고 입력하세요", { input: "", okText: "전부 삭제", text: true });
