@@ -2284,7 +2284,6 @@ $("#iSubmit").onclick = async () => {
   if (!price || price % RULE.UNIT !== 0) return toast("정가는 100원 단위로 입력하세요");
   if (price > RULE.MAX_PRICE) return toast("정가는 최대 50,000원이에요");
   const mine = myItems();
-  if (mine.length >= RULE.MAX_ITEMS) return toast(`물건은 최대 ${RULE.MAX_ITEMS}개까지예요`);
   if (mine.some(i => i.name === name)) return toast("같은 이름의 물건이 이미 있어요 (예: 전공책 1, 전공책 2)");
   $("#iSubmit").disabled = true;
   try {
@@ -2306,7 +2305,7 @@ function renderSeller(m) {
   const mine = myItems();
   const sales = S.txns.filter(t => isPay(t) && t.sellerId === m.id);
   const rev = sales.reduce((a, t) => a + t.amount, 0), disc = sales.reduce((a, t) => a + t.discount, 0);
-  $("#sCount").textContent = `${mine.length}/${RULE.MAX_ITEMS}`;
+  $("#sCount").textContent = `${mine.length}개`;
   $("#sSales").textContent = sales.length; $("#sRev").textContent = won(rev); $("#sDisc").textContent = won(disc);
   const rank = ranking(); const myRank = rank.findIndex(r => r.sellerId === m.id) + 1;
   $("#sStatusBox").className = "sellerbox " + (myRank === 1 ? "open" : "");
