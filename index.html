@@ -278,8 +278,8 @@
     <h3 style="margin-top:0">물건 등록</h3>
     <label>물건 이름 <span class="hint">같은 이름 두 번 등록 불가</span></label>
     <input type="text" id="iName" maxlength="30" placeholder="예) 손때 묻은 전공책">
-    <label>정가(情價) <span class="hint">이미 정으로 할인된 가격 · 최대 50,000원 · 100원 단위</span></label>
-    <input type="number" id="iPrice" step="100" min="100" max="50000" inputmode="numeric" placeholder="5000">
+    <label>정가(情價) <span class="hint">이미 정으로 할인된 가격 · 100원 단위</span></label>
+    <input type="number" id="iPrice" step="100" min="100" inputmode="numeric" placeholder="5000">
     <label>사진 <span class="hint">선택</span></label>
     <div class="row">
       <button type="button" class="btn ghost small" id="iPhotoBtn">📷 사진 넣기</button>
@@ -1718,7 +1718,7 @@ window.QRCode={toCanvas:function(canvas,text,opt){opt=opt||{};var t=1,qr;for(;t<
 <script type="module">
 /* ============================================================
    정페이 — 정터 결제·흥정 기록 앱
-   규칙: 정가 ≤ 50,000원 · 흥정가는 셀러가 입력(≤ 정가) · 할인 합계 = 흥정 점수
+   규칙: 정가는 100원 단위(상한 없음) · 흥정가는 셀러가 입력(≤ 정가) · 할인 합계 = 흥정 점수
    백엔드: Cloudflare(여러 폰 공용, 기본) / Firebase Firestore(예비) / 데모(이 기기 localStorage)
    ============================================================ */
 const RULE = { MAX_PRICE: 50000, UNIT: 100, MAX_ITEMS: 20, ADMIN_PIN: "1215", TOPUP_STEP: 1000 };
@@ -2282,7 +2282,6 @@ $("#iSubmit").onclick = async () => {
   const m = me(); const name = $("#iName").value.trim(), price = Number($("#iPrice").value);
   if (!name) return toast("물건 이름을 입력하세요");
   if (!price || price % RULE.UNIT !== 0) return toast("정가는 100원 단위로 입력하세요");
-  if (price > RULE.MAX_PRICE) return toast("정가는 최대 50,000원이에요");
   const mine = myItems();
   if (mine.some(i => i.name === name)) return toast("같은 이름의 물건이 이미 있어요 (예: 전공책 1, 전공책 2)");
   $("#iSubmit").disabled = true;
@@ -2351,9 +2350,9 @@ async function editItem(it) {
   const name = await ask(`No.${pad3(it.no)} 물건 이름`, { input: it.name, okText: "다음", text: true });
   if (name == null) return; const nm = name.trim().slice(0, 30); if (!nm) return toast("이름을 적어 주세요");
   if (myItems().some(i => i.id !== it.id && i.name === nm)) return toast("같은 이름의 물건이 이미 있어요");
-  const pv = await ask(`정가(情價) · 최대 ${won(RULE.MAX_PRICE)} · 100원 단위`, { input: it.price, okText: "저장" });
+  const pv = await ask(`정가(情價) · 100원 단위`, { input: it.price, okText: "저장" });
   if (pv == null) return; const price = Number(pv);
-  if (!Number.isFinite(price) || price < RULE.UNIT || price > RULE.MAX_PRICE || price % RULE.UNIT) return toast(`정가는 100원 단위, 최대 ${won(RULE.MAX_PRICE)}예요`);
+  if (!Number.isFinite(price) || price < RULE.UNIT || price % RULE.UNIT) return toast("정가는 100원 단위로 입력해 주세요");
   await S.be.update("items", it.id, { name: nm, price, updatedAt: nowIso() }); toast("물건 정보를 고쳤어요");
 }
 async function deleteItem(it) {
