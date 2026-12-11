@@ -396,7 +396,7 @@
     </div>
     <div class="apanel setgrid" data-panel="set">
       <div class="card">
-        <h2>데이터 백업 <span class="hint">행사 중 틈틈이 받아두세요</span></h2>
+        <h2>데이터 백업 <span class="hint">구글드라이브에도 자동 백업돼요</span></h2>
         <p class="muted" style="font-size:13px;margin:0 0 8px">가입자·셀러 번호·물건(사진 포함)·요청·충전/결제 기록을 파일 하나로 저장해요. 문제가 생기면 이 파일로 되살릴 수 있어요.</p>
         <div class="row"><button class="btn small" id="aBackup" style="flex:0 0 auto">💾 백업 파일 받기</button><span class="muted" id="aBackupInfo" style="font-size:12px;align-self:center"></span></div>
       </div>
@@ -2124,7 +2124,7 @@ function renderBuy(item) {
   const c = $("#buyCard"); c.hidden = false;
   const sold = item.status !== "판매중";
   c.innerHTML = `
-    <div class="item" style="border:0;padding:0">${item.photo ? `<img src="${item.photo}" alt="">` : `<div class="ph">🎁</div>`}
+    <div class="item" style="border:0;padding:0">${item.photo ? `<img loading="lazy" src="${item.photo}" alt="">` : `<div class="ph">🎁</div>`}
       <div class="meta"><span class="no">No.${pad3(item.no)}</span><b style="font-size:20px">${esc(item.name)}</b><small>${esc(shopOf(item.sellerId, item.sellerName))}</small></div>
       <div class="price" style="font-size:28px">${won(item.price)}</div></div>
     <p class="muted" style="font-size:13px;margin:10px 0">정가(情價)는 이미 정으로 할인된 가격이에요. 더 깎고 싶으면 셀러에게 말로 흥정 → 셀러가 확정가를 입력합니다.</p>
@@ -2150,7 +2150,7 @@ function renderShop(seller) {
   const c = $("#buyCard"); c.hidden = false;
   c.innerHTML = `<h3 style="margin-top:0">🏪 <span class="no" style="font-size:18px">${pad3(seller.sellerNo)}</span> ${esc(seller.shopName || seller.name)}</h3>
     <p class="muted" style="font-size:13px;margin:0 0 8px">사고 싶은 물건을 고르세요. 정가(情價)는 이미 정으로 할인된 가격 — 더 깎고 싶으면 셀러에게 말로 흥정하세요.</p>
-    <div class="list">${items.length ? items.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}" ${i.status === "판매중" ? `data-pick="${i.id}" style="cursor:pointer"` : ""}>${i.photo ? `<img src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status === "판매중" ? "탭해서 고르기" : i.status}</small></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 등록된 물건이 없어요</div>'}</div>
+    <div class="list">${items.length ? items.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}" ${i.status === "판매중" ? `data-pick="${i.id}" style="cursor:pointer"` : ""}>${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status === "판매중" ? "탭해서 고르기" : i.status}</small></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 등록된 물건이 없어요</div>'}</div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="buyClose">닫기</button></div>`;
   $("#buyClose").onclick = () => { S.buyItem = null; S.cardKind = null; c.hidden = true; render(); };
   c.querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { const it = byId(S.items, el.dataset.pick); if (it) renderBuy(it); });
@@ -2311,7 +2311,7 @@ function renderSeller(m) {
   const rank = ranking(); const myRank = rank.findIndex(r => r.sellerId === m.id) + 1;
   $("#sStatusBox").className = "sellerbox " + (myRank === 1 ? "open" : "");
   $("#sStatusText").textContent = myRank ? `🏆 흥정왕 랭킹 ${myRank}위 (할인 합계 ${won(disc)})` : "아직 흥정 기록 없음 — 깎아주면 랭킹에 올라가요";
-  $("#sItems").innerHTML = mine.length ? mine.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}">${i.photo ? `<img src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status}${i.status === "판매됨" && i.soldPrice != null ? ` · ${won(i.soldPrice)}에 판매` : ""}</small><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${i.status === "판매중" ? `<button class="btn ghost small" data-edit="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">✏️ 수정</button><button class="btn ghost small" data-del="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">🗑 삭제</button>` : `<button class="btn ghost small" data-unsell="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">↩️ 판매 취소</button>`}</div></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 없음</div>';
+  $("#sItems").innerHTML = mine.length ? mine.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}">${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status}${i.status === "판매됨" && i.soldPrice != null ? ` · ${won(i.soldPrice)}에 판매` : ""}</small><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${i.status === "판매중" ? `<button class="btn ghost small" data-edit="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">✏️ 수정</button><button class="btn ghost small" data-del="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">🗑 삭제</button>` : `<button class="btn ghost small" data-unsell="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">↩️ 판매 취소</button>`}</div></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 없음</div>';
   $("#sItems").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editItem(byId(S.items, b.dataset.edit)));
   $("#sItems").querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteItem(byId(S.items, b.dataset.del)));
   $("#sItems").querySelectorAll("[data-unsell]").forEach(b => b.onclick = () => cancelSale(S.txns.find(t => isPay(t) && t.itemId === b.dataset.unsell), "seller"));
