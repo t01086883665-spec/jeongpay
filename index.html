@@ -185,7 +185,17 @@
     </div>
     <div style="height:12px"></div>
     <button class="btn" id="gGo">시작하기</button>
+    <button class="btn ghost" id="gToLogin" style="margin-top:8px" hidden>이미 가입했어요 · 로그인</button>
     <p class="muted center" style="font-size:12px;margin:10px 0 0">잔액은 환전소에서 현금 충전 후 운영진 승인으로 들어옵니다.</p>
+  </div>
+  <div class="card" id="gSLoginCard" hidden>
+    <h2>셀러 로그인</h2>
+    <label>이름</label><input type="text" id="slName" maxlength="20" placeholder="홍길동" autocomplete="off">
+    <label>전화번호 <span class="hint">가입할 때 쓴 번호</span></label><input type="tel" id="slSid" inputmode="tel" maxlength="13" placeholder="010-1234-5678" autocomplete="tel">
+    <div style="height:12px"></div>
+    <button class="btn" id="slGo">로그인</button>
+    <button class="btn ghost" id="slToSignup" style="margin-top:8px">처음이에요 · 셀러 회원가입</button>
+    <p class="muted center" style="font-size:12px;margin:10px 0 0">가입한 이름과 전화번호만 넣으면 어느 폰에서든 내 가게로 들어가요.</p>
   </div>
 </section>
 
@@ -1933,6 +1943,7 @@ function setupApp() {
   const t = { all: ["情 정페이", "정터(情터) 결제 · 흥정 기록 앱 (통합 데모)"], buyer: ["情 정페이", "정터(情터) 손님용 · 잔액 확인 · QR로 사기"], seller: ["情 정페이 셀러", "정터(情터) 셀러용 · 물건 등록 · 흥정 확정"], admin: ["情 정페이 환전소", ""] }[APP] || ["情 정페이", ""];
   $("#appTitle").textContent = t[0]; $("#gateSub").textContent = t[1]; document.title = t[0];
   $("#gShopWrap").hidden = APP !== "seller";
+  if (APP === "seller") { $("#gOldCard h2").textContent = "셀러 회원가입"; $("#gGo").textContent = "가입하기"; $("#gToLogin").hidden = false; showSellerGate("login"); }
   if (BUYER_AUTH) { $("#gOldCard").hidden = true; showGate("login"); $("#tabLogout").innerHTML = '<span class="ic">↪︎</span>로그아웃'; }
   if (APP === "all") { $("#tabAdmin").hidden = location.hash !== "#admin"; window.addEventListener("hashchange", () => { if (location.hash === "#admin") { $("#tabAdmin").hidden = false; if (S.me) go("admin"); } }); }
   else document.querySelectorAll("nav.tabs button[data-go]").forEach(b => b.hidden = b.dataset.go !== ({ buyer: "wallet", seller: "seller", admin: "admin" })[APP]);
@@ -1966,6 +1977,10 @@ $("#gGo").onclick = async () => {
   if (!name || !sid) return toast("이름과 전화번호를 입력하세요");
   if (!/^01\d{8,9}$/.test(sid.replace(/-/g, ""))) return toast("전화번호를 다시 확인해 주세요 (010-1234-5678)");
   const exist = S.users.find(u => u.sid === sid);
+  if (APP === "seller" && exist) {
+    if (await ask(`이 전화번호는 이미 가입돼 있어요${exist.name === name ? "" : ` (${exist.name}님)`}.\n로그인 화면으로 갈까요?`, { okText: "로그인하기" })) { $("#slName").value = exist.name === name ? name : ""; $("#slSid").value = $("#gSid").value; showSellerGate("login"); }
+    return;
+  }
   const shopIn = APP === "seller" ? $("#gShop").value.trim() : "";
   const shop = shopIn || (exist?.shopName) || name;
   if (exist && exist.name !== name) return toast(`이 번호는 "${exist.name}"님으로 가입돼 있어요. 이름을 확인해 주세요`);
@@ -1976,10 +1991,25 @@ $("#gGo").onclick = async () => {
   const u = { id: uid(), name, sid, balance: 0, isSeller: false, createdAt: nowIso() };
   await S.be.add("users", u); enter(u);
 };
+/* 셀러용: 로그인(이름·전화번호) / 회원가입(이름·전화번호·가게 이름) */
+function showSellerGate(which) { $("#gSLoginCard").hidden = which !== "login"; $("#gOldCard").hidden = which !== "signup"; }
+$("#gToLogin").onclick = () => { $("#slName").value = $("#gName").value; $("#slSid").value = $("#gSid").value; showSellerGate("login"); };
+$("#slToSignup").onclick = () => { $("#gName").value = $("#slName").value; $("#gSid").value = $("#slSid").value; showSellerGate("signup"); };
+$("#slSid").onkeydown = e => { if (e.key === "Enter") $("#slGo").click(); };
+$("#slGo").onclick = async () => {
+  const name = $("#slName").value.trim(), sid = normPhone($("#slSid").value);
+  if (!name || !sid) return toast("이름과 전화번호를 입력하세요");
+  if (!/^01\d{8,9}$/.test(sid.replace(/-/g, ""))) return toast("전화번호를 다시 확인해 주세요 (010-1234-5678)");
+  if (!_usersLoaded) return toast("서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요");
+  const u = S.users.find(x => x.sid === sid);
+  if (!u) { if (await ask(`${sid}로 가입된 셀러가 없어요.\n셀러 회원가입할까요?`, { okText: "회원가입" })) { $("#gName").value = name; $("#gSid").value = $("#slSid").value; showSellerGate("signup"); } return; }
+  if (u.name !== name) return toast("이름이 가입한 정보와 달라요. 다시 확인해 주세요");
+  S.pendingShop = null; enter(u); toast(`${u.name}님, 다시 오셨네요`);
+};
 /* 손님용: 회원가입(학번·이름·전화번호·학과) / 로그인(이름·학번) */
 function showGate(which) { $("#gLoginCard").hidden = which !== "login"; $("#gSignupCard").hidden = which !== "signup"; }
 const normStu = v => String(v || "").replace(/\s/g, "");
-function clearGate() { ["#gName", "#gSid", "#lName", "#lStu", "#sgStu", "#sgName", "#sgPhone", "#sgDept"].forEach(s => { const e = $(s); if (e) e.value = ""; }); if (BUYER_AUTH) showGate("login"); }
+function clearGate() { ["#gName", "#gSid", "#gShop", "#slName", "#slSid", "#lName", "#lStu", "#sgStu", "#sgName", "#sgPhone", "#sgDept"].forEach(s => { const e = $(s); if (e) e.value = ""; }); if (BUYER_AUTH) showGate("login"); if (APP === "seller") showSellerGate("login"); }
 $("#lToSignup").onclick = () => { $("#sgName").value = $("#lName").value; $("#sgStu").value = $("#lStu").value; showGate("signup"); };
 $("#sgToLogin").onclick = () => { $("#lName").value = $("#sgName").value; $("#lStu").value = $("#sgStu").value; showGate("login"); };
 $("#lStu").onkeydown = e => { if (e.key === "Enter") $("#lGo").click(); };
