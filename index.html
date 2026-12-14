@@ -280,6 +280,8 @@
     <input type="text" id="iName" maxlength="30" placeholder="예) 손때 묻은 전공책">
     <label>정가(情價) <span class="hint">이미 정으로 할인된 가격 · 100원 단위</span></label>
     <input type="number" id="iPrice" step="100" min="100" inputmode="numeric" placeholder="5000">
+    <label>수량 <span class="hint">같은 물건이 여러 개면 개수 입력 · 1개씩 팔릴 때마다 줄어요</span></label>
+    <input type="number" id="iQty" step="1" min="1" inputmode="numeric" value="1">
     <label>사진 <span class="hint">선택</span></label>
     <div class="row">
       <button type="button" class="btn ghost small" id="iPhotoBtn">📷 사진 넣기</button>
@@ -1919,6 +1921,11 @@ const byId = (arr, id) => arr.find(x => x.id === id);
 const me = () => byId(S.users, S.me?.id) || S.me;
 const myItems = () => S.items.filter(i => i.sellerId === S.me?.id && i.status !== "삭제").sort((a, b) => a.no - b.no);
 const isPay = t => t.type === "pay" && !t.cancelled;
+// 복수 판매: stock이 있으면 남은 수량, 없으면 1개짜리 물건
+const isMulti = i => i && i.stock != null;
+const leftOf = i => (isMulti(i) ? i.stock : (i && i.status === "판매중" ? 1 : 0));
+const qtyLabel = i => (isMulti(i) ? ` · 남은 ${i.stock}/${i.qtyTotal || i.stock}개` : "");
+const pendQty = (itemId, exceptId) => S.requests.filter(r => r.status === "pending" && r.type === "pay" && r.itemId === itemId && r.id !== exceptId).reduce((a, r) => a + (r.qty || 1), 0);
 const nowIso = () => new Date().toISOString();
 const BUYER_AUTH = APP === "buyer" || APP === "all"; // 손님용: 이름+학번 로그인
 
@@ -2123,18 +2130,26 @@ function renderBuy(item) {
   const seller = byId(S.users, item.sellerId);
   const c = $("#buyCard"); c.hidden = false;
   const sold = item.status !== "판매중";
+  const maxQ = Math.max(1, leftOf(item));
+  let q = 1;
   c.innerHTML = `
     <div class="item" style="border:0;padding:0">${item.photo ? `<img loading="lazy" src="${item.photo}" alt="">` : `<div class="ph">🎁</div>`}
-      <div class="meta"><span class="no">No.${pad3(item.no)}</span><b style="font-size:20px">${esc(item.name)}</b><small>${esc(shopOf(item.sellerId, item.sellerName))}</small></div>
+      <div class="meta"><span class="no">No.${pad3(item.no)}</span><b style="font-size:20px">${esc(item.name)}</b><small>${esc(shopOf(item.sellerId, item.sellerName))}${isMulti(item) ? ` · 남은 ${item.stock}개` : ""}</small></div>
       <div class="price" style="font-size:28px">${won(item.price)}</div></div>
     <p class="muted" style="font-size:13px;margin:10px 0">정가(情價)는 이미 정으로 할인된 가격이에요. 더 깎고 싶으면 셀러에게 말로 흥정 → 셀러가 확정가를 입력합니다.</p>
-    ${sold ? `<span class="badge gray">이미 판매된 물건</span>` : m.balance < item.price ? `<span class="badge">잔액 부족 — 흥정으로 깎이면 결제될 수 있어요</span>` : ""}
+    ${!sold && maxQ > 1 ? `<div class="pricebox" style="margin:8px 0"><span>몇 개 살까요?</span><button class="btn ghost small" id="qMinus" style="flex:0 0 auto;width:auto">−</button><b id="qVal" style="font-size:22px;min-width:2em;text-align:center">1</b><button class="btn ghost small" id="qPlus" style="flex:0 0 auto;width:auto">+</button><span>개</span></div><div class="muted" style="font-size:14px">합계 정가 <b id="qSum">${won(item.price)}</b></div>` : ""}
+    ${sold ? `<span class="badge gray">이미 판매된 물건</span>` : `<span class="badge" id="qLow" ${m.balance < item.price ? "" : "hidden"}>잔액 부족 — 흥정으로 깎이면 결제될 수 있어요</span>`}
     <div class="row" style="margin-top:10px"><button class="btn ok" id="buyGo" ${sold ? "disabled" : ""}>🤝 이 물건 살게요 (결제 요청)</button><button class="btn ghost" id="buyClose" style="flex:0 0 auto;width:auto">닫기</button></div>`;
   $("#buyClose").onclick = () => { const s2 = byId(S.users, item.sellerId); if (s2?.sellerNo) renderShop(s2); else { S.buyItem = null; S.cardKind = null; c.hidden = true; render(); } };
+  const setQ = v => { q = Math.min(maxQ, Math.max(1, v)); $("#qVal").textContent = q; $("#qSum").textContent = won(item.price * q); $("#qLow").hidden = m.balance >= item.price * q; };
+  if ($("#qMinus")) { $("#qMinus").onclick = () => setQ(q - 1); $("#qPlus").onclick = () => setQ(q + 1); }
   $("#buyGo").onclick = async () => {
     if (S.requests.some(r => r.status === "pending" && r.type === "pay" && r.buyerId === m.id)) return toast("확정 대기 중인 결제가 있어요. 먼저 끝내 주세요");
-    if (S.requests.some(r => r.status === "pending" && r.type === "pay" && r.itemId === item.id)) return toast("다른 손님이 이 물건을 결제 중이에요. 잠시 후 다시 봐 주세요");
-    await S.be.add("requests", { type: "pay", status: "pending", buyerId: m.id, buyerName: m.name, itemId: item.id, itemNo: item.no, itemName: item.name, sellerId: item.sellerId, sellerName: item.sellerName, listPrice: item.price, createdAt: nowIso() });
+    const cur = byId(S.items, item.id) || item;
+    if (cur.status !== "판매중") return toast("이미 판매된 물건이에요");
+    if (!isMulti(cur) && S.requests.some(r => r.status === "pending" && r.type === "pay" && r.itemId === item.id)) return toast("다른 손님이 이 물건을 결제 중이에요. 잠시 후 다시 봐 주세요");
+    if (isMulti(cur) && pendQty(item.id) + q > cur.stock) return toast(`다른 손님이 결제 중이라 지금은 ${Math.max(0, cur.stock - pendQty(item.id))}개까지만 살 수 있어요`);
+    await S.be.add("requests", { type: "pay", status: "pending", buyerId: m.id, buyerName: m.name, itemId: item.id, itemNo: item.no, itemName: item.name + (q > 1 ? ` ×${q}` : ""), qty: q, unitPrice: item.price, sellerId: item.sellerId, sellerName: item.sellerName, listPrice: item.price * q, createdAt: nowIso() });
     S.buyItem = null; S.cardKind = null; toast("셀러에게 결제 요청을 보냈어요"); render();
   };
 }
@@ -2150,7 +2165,7 @@ function renderShop(seller) {
   const c = $("#buyCard"); c.hidden = false;
   c.innerHTML = `<h3 style="margin-top:0">🏪 <span class="no" style="font-size:18px">${pad3(seller.sellerNo)}</span> ${esc(seller.shopName || seller.name)}</h3>
     <p class="muted" style="font-size:13px;margin:0 0 8px">사고 싶은 물건을 고르세요. 정가(情價)는 이미 정으로 할인된 가격 — 더 깎고 싶으면 셀러에게 말로 흥정하세요.</p>
-    <div class="list">${items.length ? items.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}" ${i.status === "판매중" ? `data-pick="${i.id}" style="cursor:pointer"` : ""}>${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status === "판매중" ? "탭해서 고르기" : i.status}</small></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 등록된 물건이 없어요</div>'}</div>
+    <div class="list">${items.length ? items.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}" ${i.status === "판매중" ? `data-pick="${i.id}" style="cursor:pointer"` : ""}>${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status === "판매중" ? (isMulti(i) ? `남은 ${i.stock}개 · 탭해서 고르기` : "탭해서 고르기") : i.status}</small></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 등록된 물건이 없어요</div>'}</div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="buyClose">닫기</button></div>`;
   $("#buyClose").onclick = () => { S.buyItem = null; S.cardKind = null; c.hidden = true; render(); };
   c.querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { const it = byId(S.items, el.dataset.pick); if (it) renderBuy(it); });
@@ -2282,6 +2297,8 @@ $("#iSubmit").onclick = async () => {
   const m = me(); const name = $("#iName").value.trim(), price = Number($("#iPrice").value);
   if (!name) return toast("물건 이름을 입력하세요");
   if (!price || price % RULE.UNIT !== 0) return toast("정가는 100원 단위로 입력하세요");
+  const qty = Math.floor(Number($("#iQty").value) || 1);
+  if (qty < 1 || qty > 999) return toast("수량은 1~999개로 입력하세요");
   const mine = myItems();
   if (mine.some(i => i.name === name)) return toast("같은 이름의 물건이 이미 있어요 (예: 전공책 1, 전공책 2)");
   $("#iSubmit").disabled = true;
@@ -2290,15 +2307,15 @@ $("#iSubmit").onclick = async () => {
     const no = await S.be.transact(async t => {
       const meta = await t.get("meta", "counters"); const no = (meta?.itemNo || 0) + 1;
       t.update("meta", "counters", { itemNo: no });
-      t.set("items", id, { id, no, sellerId: m.id, sellerName: shopLabel(m) || m.name, name, price, photo: photoData, status: "판매중", createdAt: nowIso() });
+      t.set("items", id, { id, no, sellerId: m.id, sellerName: shopLabel(m) || m.name, name, price, photo: photoData, status: "판매중", createdAt: nowIso(), ...(qty > 1 ? { stock: qty, qtyTotal: qty } : {}) });
       return no;
     });
-    $("#sDoneNo").textContent = pad3(no); $("#sDoneName").textContent = `${name} · ${won(price)}`;
+    $("#sDoneNo").textContent = pad3(no); $("#sDoneName").textContent = `${name} · ${won(price)}${qty > 1 ? ` · ${qty}개` : ""}`;
     $("#sForm").hidden = true; $("#sDone").hidden = false; window.scrollTo(0, 0);
   } catch (e) { console.error(e); toast("등록 실패: " + (e.message || e)); }
   $("#iSubmit").disabled = false;
 };
-$("#sDoneAgain").onclick = () => { $("#iName").value = ""; $("#iPrice").value = ""; $("#iPhotoClear").click(); $("#sForm").hidden = false; $("#sDone").hidden = true; };
+$("#sDoneAgain").onclick = () => { $("#iName").value = ""; $("#iPrice").value = ""; $("#iQty").value = "1"; $("#iPhotoClear").click(); $("#sForm").hidden = false; $("#sDone").hidden = true; };
 
 function renderSeller(m) {
   const mine = myItems();
@@ -2309,10 +2326,10 @@ function renderSeller(m) {
   const rank = ranking(); const myRank = rank.findIndex(r => r.sellerId === m.id) + 1;
   $("#sStatusBox").className = "sellerbox " + (myRank === 1 ? "open" : "");
   $("#sStatusText").textContent = myRank ? `🏆 흥정왕 랭킹 ${myRank}위 (할인 합계 ${won(disc)})` : "아직 흥정 기록 없음 — 깎아주면 랭킹에 올라가요";
-  $("#sItems").innerHTML = mine.length ? mine.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}">${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status}${i.status === "판매됨" && i.soldPrice != null ? ` · ${won(i.soldPrice)}에 판매` : ""}</small><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${i.status === "판매중" ? `<button class="btn ghost small" data-edit="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">✏️ 수정</button><button class="btn ghost small" data-del="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">🗑 삭제</button>` : `<button class="btn ghost small" data-unsell="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">↩️ 판매 취소</button>`}</div></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 없음</div>';
+  $("#sItems").innerHTML = mine.length ? mine.map(i => `<div class="item ${i.status !== "판매중" ? "sold" : ""}">${i.photo ? `<img loading="lazy" src="${i.photo}" alt="">` : `<div class="ph">🎁</div>`}<div class="meta"><span class="no">No.${pad3(i.no)}</span><b>${esc(i.name)}</b><small>${i.status}${qtyLabel(i)}${!isMulti(i) && i.status === "판매됨" && i.soldPrice != null ? ` · ${won(i.soldPrice)}에 판매` : ""}</small><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${i.status === "판매중" ? `<button class="btn ghost small" data-edit="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">✏️ 수정</button><button class="btn ghost small" data-del="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">🗑 삭제</button>` : ""}${i.status !== "판매중" || (isMulti(i) && S.txns.some(t => isPay(t) && t.itemId === i.id)) ? `<button class="btn ghost small" data-unsell="${i.id}" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:14px">↩️ 판매 취소</button>` : ""}</div></div><div class="price">${won(i.price)}</div></div>`).join("") : '<div class="muted">아직 없음</div>';
   $("#sItems").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editItem(byId(S.items, b.dataset.edit)));
   $("#sItems").querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteItem(byId(S.items, b.dataset.del)));
-  $("#sItems").querySelectorAll("[data-unsell]").forEach(b => b.onclick = () => cancelSale(S.txns.find(t => isPay(t) && t.itemId === b.dataset.unsell), "seller"));
+  $("#sItems").querySelectorAll("[data-unsell]").forEach(b => b.onclick = () => cancelSale(S.txns.filter(t => isPay(t) && t.itemId === b.dataset.unsell).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0], "seller"));
   $("#sMyShop").textContent = m.shopName || m.name;
   if (m.sellerNo && renderSeller._qrNo !== m.sellerNo) { renderSeller._qrNo = m.sellerNo; $("#sMyNo").textContent = "셀러 No." + pad3(m.sellerNo); try { QRCode.toCanvas($("#sMyQr"), itemUrl(m.sellerNo), { width: 200, margin: 1 }); } catch (e) { console.error(e); } }
   // 결제 요청
@@ -2326,7 +2343,7 @@ function renderSeller(m) {
     const buyer = byId(S.users, r.buyerId);
     return `<div class="req" data-id="${r.id}">
       <div class="head"><b>🤝 ${esc(r.buyerName)}님이 사겠대요</b><span class="no">No.${pad3(r.itemNo)}</span></div>
-      <div class="sub">${esc(r.itemName)} · 정가 ${won(r.listPrice)} · 손님 잔액 ${won(buyer?.balance)}</div>${(buyer?.balance || 0) < r.listPrice ? `<div class="hint" style="color:#c0392b">⚠️ 손님 잔액이 정가보다 적어요 — ${won(buyer?.balance)} 이하로 확정하거나 충전 후 확정</div>` : ""}
+      <div class="sub">${esc(r.itemName)} · 정가 ${(r.qty || 1) > 1 ? `${won(r.unitPrice)} × ${r.qty}개 = ` : ""}${won(r.listPrice)} · 손님 잔액 ${won(buyer?.balance)}</div>${(buyer?.balance || 0) < r.listPrice ? `<div class="hint" style="color:#c0392b">⚠️ 손님 잔액이 정가보다 적어요 — ${won(buyer?.balance)} 이하로 확정하거나 충전 후 확정</div>` : ""}
       <div class="chips">${[0, 500, 1000, 2000, 3000, 5000].map(d => `<button class="chip" data-d="${d}">${d ? "−" + d.toLocaleString() : "정가로"}</button>`).join("")}</div>
       <div class="hint">할인 버튼은 누를 때마다 누적돼요 (−500 두 번 = −1,000). '정가로'를 누르면 처음으로.</div>
       <div class="pricebox"><span>확정가</span><input type="number" class="fin" step="100" inputmode="numeric" value="${r.listPrice}"><span>원</span></div>
@@ -2353,7 +2370,12 @@ async function editItem(it) {
   const pv = await ask(`정가(情價) · 100원 단위`, { input: it.price, okText: "저장" });
   if (pv == null) return; const price = Number(pv);
   if (!Number.isFinite(price) || price < RULE.UNIT || price % RULE.UNIT) return toast("정가는 100원 단위로 입력해 주세요");
-  await S.be.update("items", it.id, { name: nm, price, updatedAt: nowIso() }); toast("물건 정보를 고쳤어요");
+  const patch = { name: nm, price, updatedAt: nowIso() };
+  const qv = await ask(`남은 수량 (지금 ${leftOf(it)}개)`, { input: leftOf(it), okText: "저장" });
+  if (qv == null) return; const left = Math.floor(Number(qv));
+  if (!Number.isFinite(left) || left < 1 || left > 999) return toast("수량은 1~999개로 입력해 주세요");
+  if (isMulti(it) || left > 1) { const soldN = isMulti(it) ? (it.qtyTotal || it.stock) - it.stock : 0; patch.stock = left; patch.qtyTotal = soldN + left; }
+  await S.be.update("items", it.id, patch); toast("물건 정보를 고쳤어요");
 }
 async function deleteItem(it) {
   if (!it || it.status !== "판매중") return toast("판매된 물건은 지울 수 없어요 (먼저 판매 취소)");
@@ -2363,7 +2385,7 @@ async function deleteItem(it) {
 }
 async function cancelSale(t, by) {
   if (!t || t.cancelled) return toast("취소할 판매 기록이 없어요");
-  if (!(await ask(`'${t.itemName}' 판매를 취소할까요?\n${t.buyerName}님에게 ${won(t.amount)}을 정페이로 돌려주고, 물건은 다시 '판매중'이 돼요.`, { okText: "판매 취소" }))) return;
+  if (!(await ask(`'${t.itemName}' 판매를 취소할까요?\n${t.buyerName}님에게 ${won(t.amount)}을 정페이로 돌려주고, 물건은 다시 '판매중'이 돼요.${(t.qty || 1) > 1 ? `\n(수량 ${t.qty}개가 다시 남은 수량으로 돌아가요)` : ""}`, { okText: "판매 취소" }))) return;
   try {
     await S.be.transact(async tx => {
       const cur = await tx.get("txns", t.id); if (!cur || cur.cancelled) throw new Error("이미 취소된 판매예요");
@@ -2372,7 +2394,8 @@ async function cancelSale(t, by) {
       if ((seller.balance || 0) < t.amount) throw new Error(`셀러 잔액 부족 (${won(seller.balance)}) — 이미 정산했다면 환전소에서 현금으로 처리하세요`);
       tx.update("users", buyer.id, { balance: (buyer.balance || 0) + t.amount });
       tx.update("users", seller.id, { balance: (seller.balance || 0) - t.amount, sales: Math.max(0, (seller.sales || 0) - t.amount) });
-      if (item) tx.update("items", item.id, { status: "판매중", soldPrice: null, soldAt: null, buyerId: null });
+      if (item && isMulti(item)) tx.update("items", item.id, { status: "판매중", stock: (item.stock || 0) + (t.qty || 1) });
+      else if (item) tx.update("items", item.id, { status: "판매중", soldPrice: null, soldAt: null, buyerId: null });
       tx.update("txns", t.id, { cancelled: true, cancelledAt: nowIso(), cancelBy: by });
     });
     toast(`판매 취소 완료 · ${won(t.amount)} 돌려줬어요`);
@@ -2385,15 +2408,20 @@ async function confirmPay(r, final) {
     await S.be.transact(async t => {
       const req = await t.get("requests", r.id); if (!req || req.status !== "pending") throw new Error("이미 처리된 요청");
       const item = await t.get("items", r.itemId); if (!item || item.status !== "판매중") throw new Error("이미 판매된 물건");
+      const q = r.qty || 1;
+      if (q > 1 && !isMulti(item)) throw new Error("이 물건은 1개만 있어요");
+      if (isMulti(item) && item.stock < q) throw new Error(`남은 수량이 ${item.stock}개뿐이에요 — 손님이 수량을 줄여 다시 요청해야 해요`);
       const buyer = await t.get("users", r.buyerId), seller = await t.get("users", r.sellerId);
       if (!buyer || !seller) throw new Error("회원 정보 없음");
       if ((buyer.balance || 0) < final) throw new Error(`손님 잔액 부족 (${won(buyer.balance)}) — 충전 후 다시`);
       t.update("users", buyer.id, { balance: (buyer.balance || 0) - final });
       t.update("users", seller.id, { balance: (seller.balance || 0) + final, sales: (seller.sales || 0) + final });
-      t.update("items", item.id, { status: "판매됨", soldPrice: final, soldAt: nowIso(), buyerId: buyer.id });
+      const left = isMulti(item) ? item.stock - q : 0;
+      if (isMulti(item)) t.update("items", item.id, { stock: left, status: left > 0 ? "판매중" : "판매됨", soldAt: nowIso() });
+      else t.update("items", item.id, { status: "판매됨", soldPrice: final, soldAt: nowIso(), buyerId: buyer.id });
       t.update("requests", req.id, { status: "done", finalPrice: final, doneAt: nowIso() });
-      S.requests.filter(x => x.id !== req.id && x.status === "pending" && x.type === "pay" && x.itemId === item.id).forEach(x => t.update("requests", x.id, { status: "cancel", cancelBy: "sold" }));
-      t.set("txns", uid(), { type: "pay", buyerId: buyer.id, buyerName: buyer.name, sellerId: seller.id, sellerName: shopLabel(seller) || seller.name, itemId: item.id, itemNo: item.no, itemName: item.name, listPrice: r.listPrice, amount: final, discount: r.listPrice - final, at: nowIso() });
+      S.requests.filter(x => x.id !== req.id && x.status === "pending" && x.type === "pay" && x.itemId === item.id && (x.qty || 1) > left).forEach(x => t.update("requests", x.id, { status: "cancel", cancelBy: "sold" }));
+      t.set("txns", uid(), { type: "pay", buyerId: buyer.id, buyerName: buyer.name, sellerId: seller.id, sellerName: shopLabel(seller) || seller.name, itemId: item.id, itemNo: item.no, itemName: item.name + (q > 1 ? ` ×${q}` : ""), qty: q, listPrice: r.listPrice, amount: final, discount: r.listPrice - final, at: nowIso() });
     });
     toast(`확정! ${won(final)} 받았어요`);
   } catch (e) { toast(e.message || "실패"); }
@@ -2447,7 +2475,7 @@ function renderMgmt() {
     return `<div class="mrow" data-uid="${u.id}">
       <div class="top"><b>No.${pad3(u.sellerNo)} ${esc(u.shopName || u.name)}</b><button class="btn ghost small danger mdel" style="flex:0 0 auto;width:auto">삭제</button></div>
       <div class="sub">대표 ${esc(u.name)} · ${esc(u.sid || "-")}${u.stuNo ? " · " + esc(u.stuNo) : ""}<br>물건 ${its.length}개 (판매 ${sold}) · 매출 ${won(sales)} · 잔액 <b>${won(u.balance)}</b></div>
-      ${its.length ? `<details ${_mgmtOpen.has(u.id) ? "open" : ""}><summary>등록 물건 보기</summary><table><thead><tr><th>번호</th><th>물건</th><th class="r">정가</th><th>상태</th></tr></thead><tbody>${its.map(i => `<tr><td>${pad3(i.no)}</td><td>${esc(i.name)}</td><td class="r">${won(i.price)}</td><td>${esc(i.status)}</td></tr>`).join("")}</tbody></table></details>` : '<div class="sub">등록한 물건 없음</div>'}
+      ${its.length ? `<details ${_mgmtOpen.has(u.id) ? "open" : ""}><summary>등록 물건 보기</summary><table><thead><tr><th>번호</th><th>물건</th><th class="r">정가</th><th>상태</th></tr></thead><tbody>${its.map(i => `<tr><td>${pad3(i.no)}</td><td>${esc(i.name)}</td><td class="r">${won(i.price)}</td><td>${esc(i.status)}${isMulti(i) ? ` (${i.stock}/${i.qtyTotal || i.stock})` : ""}</td></tr>`).join("")}</tbody></table></details>` : '<div class="sub">등록한 물건 없음</div>'}
     </div>`;
   }).join("") : `<div class="muted">${sellers.length ? "검색 결과 없음" : "아직 셀러가 없어요"}</div>`;
   const bq = norm($("#aBuyQ").value);
