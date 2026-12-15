@@ -65,6 +65,9 @@
   .req .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
   .req .head b{font-size:18px}
   .req .sub{color:var(--muted);font-size:13px;margin-top:2px}
+  .req .aname{font-size:32px;font-weight:800;line-height:1.15;word-break:keep-all}
+  .req .aname .ashop{font-size:16px;font-weight:700;color:var(--muted)}
+  .req .aid{font-size:15px;color:var(--muted);margin:2px 0 6px}
   .pricebox{display:flex;align-items:center;gap:8px;margin:10px 0}
   .pricebox input{flex:1;font-size:22px;text-align:right;font-family:var(--font-display);color:var(--accent)}
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
@@ -2536,7 +2539,7 @@ function renderAdmin() {
   const refWait = pend.filter(r => r.type === "refund" && r.byAdmin);
   $("#aReqCount").textContent = $("#aReqCount2").textContent = reqs.length || "";
   $("#aRefCount").textContent = $("#aRefCount2").textContent = refReqs.length || "";
-  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b><span class="no">${esc(r.buyerName)} · ${(() => { const uu = byId(S.users, r.buyerId); return uu?.stuNo ? esc(uu.stuNo) + " · " : ""; })()}${esc(r.sid)}</span></div>
+  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="aname">${esc(r.buyerName)}${(() => { const uu = byId(S.users, r.buyerId); return uu?.sellerNo ? ` <span class="ashop">${esc(shopLabel(uu))}</span>` : ""; })()}</div><div class="aid">${(() => { const uu = byId(S.users, r.buyerId); return uu?.stuNo ? esc(uu.stuNo) + " · " : ""; })()}${esc(r.sid)}</div><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b></div>
     <div class="sub">${r.type === "topup" ? "현금 받았는지 확인 후 승인" : r.type === "refund" ? (r.byAdmin ? "손님이 앱에서 동의하면 처리돼요" : "손님에게 현금 돌려준 뒤 승인 (잔액에서 차감)") : "현금 내준 후 승인 (잔액 0으로)"} · ${hm(r.createdAt)}</div>
     <div class="row" style="margin-top:8px">${btns}</div></div>`;
   const okBtns = `<button class="btn ok small appr">승인</button><button class="btn ghost small rej">거절</button>`;
