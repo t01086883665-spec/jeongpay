@@ -2415,7 +2415,7 @@ async function deleteItem(it) {
 }
 async function cancelSale(t, by) {
   if (!t || t.cancelled) return toast("취소할 판매 기록이 없어요");
-  if (!(await ask(`'${t.itemName}' 판매를 취소할까요?\n${t.buyerName}님에게 ${won(t.amount)}을 정페이로 돌려주고, 물건은 다시 '판매중'이 돼요.${(t.qty || 1) > 1 ? `\n(수량 ${t.qty}개가 다시 남은 수량으로 돌아가요)` : ""}`, { okText: "판매 취소" }))) return;
+  if (!(await ask(`${by === "admin" ? `[${shopOf(t.sellerId, t.sellerName)}] → ${t.buyerName}\n\n` : ""}'${t.itemName}' 판매를 취소할까요?\n${t.buyerName}님에게 ${won(t.amount)}을 정페이로 돌려주고, 물건은 다시 '판매중'이 돼요.${(t.qty || 1) > 1 ? `\n(수량 ${t.qty}개가 다시 남은 수량으로 돌아가요)` : ""}`, { okText: "판매 취소" }))) return;
   try {
     await S.be.transact(async tx => {
       const cur = await tx.get("txns", t.id); if (!cur || cur.cancelled) throw new Error("이미 취소된 판매예요");
@@ -2545,8 +2545,15 @@ function renderAdmin() {
   $("#aRefWait").innerHTML = refWait.length ? refWait.map(r => card(r, `<span class="badge">손님 동의 대기 중</span><button class="btn ghost small rej">철회</button>`)).join("") : '<div class="muted">없음</div>';
   ["#aReqs", "#aRefReqs", "#aRefWait"].forEach(sel => $(sel).querySelectorAll(".req").forEach(box => {
     const r = byId(S.requests, box.dataset.id);
-    box.querySelector(".rej").onclick = async () => { if (await ask(r.byAdmin ? "보낸 취소 요청을 철회할까요?" : "이 요청을 거절할까요?", { okText: r.byAdmin ? "철회" : "거절" })) S.be.update("requests", r.id, { status: "cancel" }); };
-    const ap = box.querySelector(".appr"); if (ap) ap.onclick = () => approve(r);
+    const who = (() => { const uu = byId(S.users, r.buyerId); return `${r.buyerName}${uu?.stuNo ? " · " + uu.stuNo : ""}${r.sid ? " · " + r.sid : ""}`; })();
+    const kind = r.type === "topup" ? "충전" : r.type === "refund" ? "충전 취소" : "정산";
+    box.querySelector(".rej").onclick = async () => { if (await ask(r.byAdmin ? `${who}\n\n보낸 충전 취소 요청 ${won(r.amount)}을 철회할까요?` : `${who}\n\n${kind} ${won(r.amount)} 요청을 거절할까요?`, { okText: r.byAdmin ? "철회" : "거절" })) S.be.update("requests", r.id, { status: "cancel" }); };
+    const ap = box.querySelector(".appr"); if (ap) ap.onclick = async () => {
+      const m = r.type === "topup" ? `현금 ${won(r.amount)}을 받았나요?\n승인하면 잔액에 ${won(r.amount)}이 들어가요.`
+        : r.type === "refund" ? `현금 ${won(r.amount)}을 돌려줬나요?\n승인하면 잔액에서 ${won(r.amount)}이 빠져요.`
+        : `현금 ${won(r.amount)}을 내줬나요?\n승인하면 잔액이 0원이 돼요.`;
+      if (await ask(`${who}\n\n${kind} ${won(r.amount)} 승인\n${m}`, { okText: "승인" })) approve(r);
+    };
   }));
   // 최근 승인한 충전 → 취소 요청 보내기
   const recentTops = S.txns.filter(t => t.type === "topup" && Date.now() - new Date(t.at).getTime() < 3 * 3600000).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
