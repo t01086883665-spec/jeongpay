@@ -253,7 +253,7 @@
     <p class="muted" style="font-size:13px;margin:0 0 8px">환전소에서 현금을 내고 같은 금액을 요청하면 운영진이 승인해요.</p>
     <div class="chips" id="cChips"></div>
     <div class="row">
-      <input type="number" id="cAmt" step="1000" min="1000" inputmode="numeric" placeholder="금액 (1,000원 단위)">
+      <input type="number" id="cAmt" step="100" min="100" inputmode="numeric" placeholder="금액 (100원 단위)">
       <button class="btn" id="cReq" style="flex:0 0 auto;width:auto">충전 요청</button>
     </div>
     <div class="list" id="cPending" style="margin-top:10px"></div>
@@ -364,7 +364,7 @@
           <h3>직접 충전 <span class="hint">요청 없이 운영진이 바로 넣기</span></h3>
           <div class="row">
             <select id="aUserPick"></select>
-            <input type="number" id="aAmt" step="1000" inputmode="numeric" placeholder="금액">
+            <input type="number" id="aAmt" step="100" inputmode="numeric" placeholder="금액">
             <button class="btn small" id="aTopupGo" style="flex:0 0 auto">충전</button>
           </div>
         </div>
@@ -1745,7 +1745,7 @@ window.QRCode={toCanvas:function(canvas,text,opt){opt=opt||{};var t=1,qr;for(;t<
    규칙: 정가는 100원 단위(상한 없음) · 흥정가는 셀러가 입력(≤ 정가) · 할인 합계 = 흥정 점수
    백엔드: Cloudflare(여러 폰 공용, 기본) / Firebase Firestore(예비) / 데모(이 기기 localStorage)
    ============================================================ */
-const RULE = { MAX_PRICE: 50000, UNIT: 100, MAX_ITEMS: 20, ADMIN_PIN: "1215", TOPUP_STEP: 1000 };
+const RULE = { MAX_PRICE: 50000, UNIT: 100, MAX_ITEMS: 20, ADMIN_PIN: "1215", TOPUP_STEP: 100 };
 // ▼ 운영 시 여기에 Firebase 설정을 넣으면 모든 폰이 자동으로 서버 모드로 켜집니다.
 const APP = (() => { const a = "auto"; if (a !== "auto") return a; const q = new URLSearchParams(location.search).get("app"); return ["seller", "admin", "all"].includes(q) ? q : "buyer"; })(); // buyer | seller | admin | auto(?app=)
 const BUYER_URL = ""; // 셀러 QR이 가리킬 손님 앱 주소 (빈 값이면 현재 주소에서 추정)
@@ -2226,7 +2226,7 @@ $("#cChips").querySelectorAll(".chip").forEach(c => c.onclick = () => {
 });
 $("#cReq").onclick = async () => {
   const m = me(); const amt = Number($("#cAmt").value);
-  if (!amt || amt % RULE.TOPUP_STEP !== 0 || amt > 200000) return toast("1,000원 단위로 입력하세요 (최대 20만원)");
+  if (!amt || amt % RULE.TOPUP_STEP !== 0 || amt > 200000) return toast("100원 단위로 입력하세요 (최대 20만원)");
   if (S.requests.some(r => r.status === "pending" && r.type === "topup" && r.buyerId === m.id)) return toast("승인 대기 중인 충전 요청이 있어요. 먼저 끝내 주세요");
   if (!(await ask(`${won(amt)} 충전을 요청할까요?\n환전소에 현금 ${won(amt)}을 내면 운영진이 승인해요.`, { okText: "충전 요청" }))) return;
   await S.be.add("requests", { type: "topup", status: "pending", buyerId: m.id, buyerName: m.name, sid: m.sid, amount: amt, createdAt: nowIso() });
@@ -2621,7 +2621,7 @@ async function approve(r) {
 }
 $("#aTopupGo").onclick = async () => {
   const id = $("#aUserPick").value, amt = Number($("#aAmt").value);
-  if (!id || !amt || amt % RULE.TOPUP_STEP !== 0) return toast("회원과 1,000원 단위 금액");
+  if (!id || !amt || amt % RULE.TOPUP_STEP !== 0) return toast("회원과 100원 단위 금액");
   const u = byId(S.users, id);
   if (!(await ask(`${u.name}(${u.sid})에게 ${won(amt)} 충전할까요?`, { okText: "충전" }))) return;
   await approve({ id: await S.be.add("requests", { type: "topup", status: "pending", buyerId: u.id, buyerName: u.name, sid: u.sid, amount: amt, createdAt: nowIso(), byAdmin: true }), type: "topup", buyerId: u.id, amount: amt });
