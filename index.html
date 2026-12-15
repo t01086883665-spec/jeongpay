@@ -259,6 +259,15 @@
     <div class="list" id="cPending" style="margin-top:10px"></div>
   </div>
   <div class="card">
+    <h3 style="margin-top:0">남은 돈 현금으로 환전</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 8px">정터가 끝나고 남은 정(情)을 환전소에서 현금으로 돌려받아요. 금액을 적고 요청한 뒤 환전소로 가세요.</p>
+    <div class="row">
+      <input type="number" id="coAmt" step="100" min="100" inputmode="numeric" placeholder="금액">
+      <button class="btn ghost small" id="coAll" style="flex:0 0 auto;width:auto">전액</button>
+      <button class="btn" id="coReq" style="flex:0 0 auto;width:auto">환전 요청</button>
+    </div>
+  </div>
+  <div class="card">
     <h3 style="margin-top:0">충전 · 사용 내역</h3>
     <p class="muted" style="font-size:12px;margin:0 0 8px">승인 후 3시간 안의 충전은 '취소 요청'으로 되돌릴 수 있어요 (환전소에서 현금 환불).</p>
     <div class="list" id="cHist"><div class="muted">아직 없음</div></div>
@@ -2232,13 +2241,14 @@ function renderCharge(m) {
   const ownRef = mine.filter(r => r.type === "refund" && !r.byAdmin);
   const admRef = mine.filter(r => r.type === "refund" && r.byAdmin);
   $("#cReq").disabled = topReq.length > 0;
+  if ($("#coReq")) $("#coReq").disabled = ownRef.some(r => r.cashout) || !(m.balance > 0);
   // 운영진이 보낸 취소 요청 (동의/거절)
   $("#cAlert").hidden = !admRef.length;
   $("#cAlert").innerHTML = admRef.map(r => `<div style="margin-bottom:8px"><b>⚠️ 환전소가 충전 ${won(r.amount)} 취소를 요청했어요</b><p class="muted" style="font-size:13px;margin:4px 0 8px">잘못 승인된 충전이에요. 동의하면 잔액에서 ${won(r.amount)}이 빠지고, 낸 현금은 환전소에서 돌려받아요.</p><div class="row"><button class="btn ok small" data-agree-refund="${r.id}">동의</button><button class="btn ghost small" data-cancel-req="${r.id}">거절</button></div></div>`).join("");
   // 대기 중 (충전 요청 / 내 취소 요청)
   $("#cPending").innerHTML = [
     ...topReq.map(r => `<div class="item"><div class="ph">⏳</div><div class="meta"><b>충전 ${won(r.amount)} 승인 대기</b><small>${hm(r.createdAt)} · 환전소에서 현금을 내면 승인돼요</small></div><button class="btn ghost small" data-cancel-req="${r.id}">요청 취소</button></div>`),
-    ...ownRef.map(r => `<div class="item"><div class="ph">↩️</div><div class="meta"><b>충전 취소 ${won(r.amount)} 처리 대기</b><small>${hm(r.createdAt)} · 환전소에서 현금을 돌려받으면 처리돼요</small></div><button class="btn ghost small" data-cancel-req="${r.id}">철회</button></div>`),
+    ...ownRef.map(r => `<div class="item"><div class="ph">${r.cashout ? "💵" : "↩️"}</div><div class="meta"><b>${r.cashout ? "현금 환전" : "충전 취소"} ${won(r.amount)} 처리 대기</b><small>${hm(r.createdAt)} · 환전소에서 현금을 돌려받으면 처리돼요</small></div><button class="btn ghost small" data-cancel-req="${r.id}">철회</button></div>`),
   ].join("");
   // 충전 · 사용 내역 (잔액 흐름)
   const rows = S.txns.filter(t => t.buyerId === m.id || (t.type === "pay" && t.sellerId === m.id)).flatMap(t => t.cancelled ? [t, { ...t, type: "paycancel", at: t.cancelledAt || t.at }] : [t]).sort((a, b) => a.at.localeCompare(b.at));
@@ -2246,7 +2256,7 @@ function renderCharge(m) {
   const hist = rows.map(t => {
     let sign = 0, title = "", sub = "";
     if (t.type === "topup") { sign = 1; title = "충전"; sub = "환전소 승인"; }
-    else if (t.type === "refund") { sign = -1; title = "충전 취소"; sub = "현금 환불"; }
+    else if (t.type === "refund") { sign = -1; title = t.cashout ? "현금 환전" : "충전 취소"; sub = t.cashout ? "환전소에서 현금 받음" : "현금 환불"; }
     else if (t.type === "payout") { sign = -1; title = "정산 (현금 수령)"; sub = "환전소"; }
     else if (t.type === "pay" && t.buyerId === m.id) { sign = -1; title = t.itemName; sub = `${shopOf(t.sellerId, t.sellerName)}${t.discount > 0 ? ` · 흥정 −${won(t.discount)}` : ""}`; }
     else if (t.type === "pay") { sign = 1; title = `판매: ${t.itemName}`; sub = `${t.buyerName}님 구매`; }
@@ -2278,6 +2288,17 @@ function renderCharge(m) {
     toast("충전 취소 요청 보냄 — 환전소로 가세요");
   });
 }
+if ($("#coAll")) $("#coAll").onclick = () => { const mm = me(); if (mm) $("#coAmt").value = mm.balance || 0; };
+if ($("#coReq")) $("#coReq").onclick = async () => {
+  const mm = me(); if (!mm) return;
+  const amt = Math.floor(Number($("#coAmt").value) || 0);
+  if (amt <= 0) return toast("환전할 금액을 적어 주세요");
+  if (amt > (mm.balance || 0)) return toast(`잔액(${won(mm.balance)})보다 많이 환전할 수 없어요`);
+  if (S.requests.some(r => r.status === "pending" && r.buyerId === mm.id && r.type === "refund" && r.cashout)) return toast("이미 환전 요청이 있어요 — 환전소로 가세요");
+  if (!(await ask(`남은 정 ${won(amt)}을 현금으로 환전할까요?\n요청 후 환전소에서 현금을 받으면 잔액에서 빠져요.`, { okText: "환전 요청" }))) return;
+  await S.be.add("requests", { type: "refund", cashout: true, status: "pending", buyerId: mm.id, buyerName: mm.name, sid: mm.sid, amount: amt, createdAt: nowIso() });
+  $("#coAmt").value = ""; toast("환전 요청 보냄 — 환전소로 가세요");
+};
 $("#wSellerOn").onclick = async () => { const v = await ask("가게(팀) 이름을 입력하세요\n개인이면 비워 두면 내 이름으로 · 번호는 자동", { input: "", okText: "셀러 등록", text: true }); if (v == null) return; await becomeSeller(me(), v.trim() || me().name); toast("셀러 탭이 열렸어요"); };
 
 /* ---- QR 스캔: 앱 안(BarcodeDetector) → 안 되면 기본 카메라 앱 안내 ---- */
@@ -2534,13 +2555,13 @@ function renderAdmin() {
     if (n) n.textContent = lk ? "실제 행사 서버라 초기화와 예시 데이터 넣기는 잠겨 있어요. 데이터를 지우려면 셀러 관리·손님 관리에서 한 명씩 삭제하세요." : ""; }
   renderMgmt();
   const pend = S.requests.filter(r => r.status === "pending").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const reqs = pend.filter(r => r.type === "topup" || r.type === "payout");
-  const refReqs = pend.filter(r => r.type === "refund" && !r.byAdmin);
+  const reqs = pend.filter(r => r.type === "topup" || r.type === "payout" || (r.type === "refund" && r.cashout));
+  const refReqs = pend.filter(r => r.type === "refund" && !r.byAdmin && !r.cashout);
   const refWait = pend.filter(r => r.type === "refund" && r.byAdmin);
   $("#aReqCount").textContent = $("#aReqCount2").textContent = reqs.length || "";
   $("#aRefCount").textContent = $("#aRefCount2").textContent = refReqs.length || "";
-  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="aname">${esc(r.buyerName)}${(() => { const uu = byId(S.users, r.buyerId); return uu?.sellerNo ? ` <span class="ashop">${esc(shopLabel(uu))}</span>` : ""; })()}</div><div class="aid">${(() => { const uu = byId(S.users, r.buyerId); return uu?.stuNo ? esc(uu.stuNo) + " · " : ""; })()}${esc(r.sid)}</div><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b></div>
-    <div class="sub">${r.type === "topup" ? "현금 받았는지 확인 후 승인" : r.type === "refund" ? (r.byAdmin ? "손님이 앱에서 동의하면 처리돼요" : "손님에게 현금 돌려준 뒤 승인 (잔액에서 차감)") : "현금 내준 후 승인 (잔액 0으로)"} · ${hm(r.createdAt)}</div>
+  const card = (r, btns) => `<div class="req" data-id="${r.id}"><div class="aname">${esc(r.buyerName)}${(() => { const uu = byId(S.users, r.buyerId); return uu?.sellerNo ? ` <span class="ashop">${esc(shopLabel(uu))}</span>` : ""; })()}</div><div class="aid">${(() => { const uu = byId(S.users, r.buyerId); return uu?.stuNo ? esc(uu.stuNo) + " · " : ""; })()}${esc(r.sid)}</div><div class="head"><b>${r.type === "topup" ? "💰 충전" : r.cashout ? "💵 현금 환전" : r.type === "refund" ? "↩️ 충전 취소" : "💵 정산"} ${won(r.amount)}</b></div>
+    <div class="sub">${r.type === "topup" ? "현금 받았는지 확인 후 승인" : r.cashout ? "현금 내준 뒤 승인 (잔액에서 차감)" : r.type === "refund" ? (r.byAdmin ? "손님이 앱에서 동의하면 처리돼요" : "손님에게 현금 돌려준 뒤 승인 (잔액에서 차감)") : "현금 내준 후 승인 (잔액 0으로)"} · ${hm(r.createdAt)}</div>
     <div class="row" style="margin-top:8px">${btns}</div></div>`;
   const okBtns = `<button class="btn ok small appr">승인</button><button class="btn ghost small rej">거절</button>`;
   $("#aReqs").innerHTML = reqs.length ? reqs.map(r => card(r, okBtns)).join("") : '<div class="muted">대기 중인 요청 없음</div>';
@@ -2549,10 +2570,11 @@ function renderAdmin() {
   ["#aReqs", "#aRefReqs", "#aRefWait"].forEach(sel => $(sel).querySelectorAll(".req").forEach(box => {
     const r = byId(S.requests, box.dataset.id);
     const who = (() => { const uu = byId(S.users, r.buyerId); return `${r.buyerName}${uu?.stuNo ? " · " + uu.stuNo : ""}${r.sid ? " · " + r.sid : ""}`; })();
-    const kind = r.type === "topup" ? "충전" : r.type === "refund" ? "충전 취소" : "정산";
+    const kind = r.type === "topup" ? "충전" : r.cashout ? "현금 환전" : r.type === "refund" ? "충전 취소" : "정산";
     box.querySelector(".rej").onclick = async () => { if (await ask(r.byAdmin ? `${who}\n\n보낸 충전 취소 요청 ${won(r.amount)}을 철회할까요?` : `${who}\n\n${kind} ${won(r.amount)} 요청을 거절할까요?`, { okText: r.byAdmin ? "철회" : "거절" })) S.be.update("requests", r.id, { status: "cancel" }); };
     const ap = box.querySelector(".appr"); if (ap) ap.onclick = async () => {
       const m = r.type === "topup" ? `현금 ${won(r.amount)}을 받았나요?\n승인하면 잔액에 ${won(r.amount)}이 들어가요.`
+        : r.cashout ? `현금 ${won(r.amount)}을 내줬나요?\n승인하면 잔액에서 ${won(r.amount)}이 빠져요.`
         : r.type === "refund" ? `현금 ${won(r.amount)}을 돌려줬나요?\n승인하면 잔액에서 ${won(r.amount)}이 빠져요.`
         : `현금 ${won(r.amount)}을 내줬나요?\n승인하면 잔액이 0원이 돼요.`;
       if (await ask(`${who}\n\n${kind} ${won(r.amount)} 승인\n${m}`, { okText: "승인" })) approve(r);
@@ -2580,7 +2602,7 @@ function renderAdmin() {
   const rk = ranking();
   $("#aRank tbody").innerHTML = rk.length ? rk.slice(0, 10).map((r, i) => `<tr class="${i === 0 ? "rank1" : ""}"><td>${i + 1}</td><td>${esc(r.name)}</td><td class="r"><b>${won(r.disc)}</b></td><td class="r">${r.n}</td></tr>`).join("") : '<tr><td colspan="4" class="muted">아직 거래 없음</td></tr>';
   const log = S.txns.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
-  $("#aLog").innerHTML = log.length ? log.map(t => `<div class="ticker">${new Date(t.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} · ${t.type === "pay" ? `🤝 ${esc(t.buyerName)} → ${esc(shopOf(t.sellerId, t.sellerName))} · ${esc(t.itemName)} <b>${won(t.amount)}</b>${t.discount ? ` <span class="badge green">−${won(t.discount)}</span>` : ""}${t.cancelled ? ` <span class="badge gray">취소됨</span>` : ` <button class="btn ghost small" data-admin-cancel="${t.id}" style="padding:2px 8px">판매 취소</button>`}` : t.type === "topup" ? `💰 ${esc(t.buyerName)} 충전 <b>${won(t.amount)}</b>` : t.type === "refund" ? `↩️ ${esc(t.buyerName)} 충전 취소 <b>${won(t.amount)}</b>` : `💵 ${esc(t.buyerName)} 정산 <b>${won(t.amount)}</b>`}</div>`).join("") : '<div class="muted">아직 거래 없음</div>';
+  $("#aLog").innerHTML = log.length ? log.map(t => `<div class="ticker">${new Date(t.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} · ${t.type === "pay" ? `🤝 ${esc(t.buyerName)} → ${esc(shopOf(t.sellerId, t.sellerName))} · ${esc(t.itemName)} <b>${won(t.amount)}</b>${t.discount ? ` <span class="badge green">−${won(t.discount)}</span>` : ""}${t.cancelled ? ` <span class="badge gray">취소됨</span>` : ` <button class="btn ghost small" data-admin-cancel="${t.id}" style="padding:2px 8px">판매 취소</button>`}` : t.type === "topup" ? `💰 ${esc(t.buyerName)} 충전 <b>${won(t.amount)}</b>` : t.type === "refund" ? `${t.cashout ? "💵" : "↩️"} ${esc(t.buyerName)} ${t.cashout ? "현금 환전" : "충전 취소"} <b>${won(t.amount)}</b>` : `💵 ${esc(t.buyerName)} 정산 <b>${won(t.amount)}</b>`}</div>`).join("") : '<div class="muted">아직 거래 없음</div>';
   $("#aLog").querySelectorAll("[data-admin-cancel]").forEach(b => b.onclick = () => cancelSale(S.txns.find(t => t.id === b.dataset.adminCancel), "admin"));
 }
 async function approve(r) {
@@ -2589,12 +2611,12 @@ async function approve(r) {
       const req = await t.get("requests", r.id); if (!req || req.status !== "pending") throw new Error("이미 처리됨");
       const u = await t.get("users", r.buyerId); if (!u) throw new Error("회원 없음");
       if (r.type === "topup") t.update("users", u.id, { balance: (u.balance || 0) + r.amount });
-      else if (r.type === "refund") { if ((u.balance || 0) < r.amount) throw new Error(`잔액(${won(u.balance)})이 취소액보다 적어요 — 이미 쓴 금액이 있어요`); t.update("users", u.id, { balance: (u.balance || 0) - r.amount }); }
+      else if (r.type === "refund") { if ((u.balance || 0) < r.amount) throw new Error(r.cashout ? `잔액(${won(u.balance)})이 환전액보다 적어요 — 요청 후 더 썼어요. 거절하고 다시 요청하게 해 주세요` : `잔액(${won(u.balance)})이 취소액보다 적어요 — 이미 쓴 금액이 있어요`); t.update("users", u.id, { balance: (u.balance || 0) - r.amount }); }
       else { if ((u.balance || 0) < r.amount) throw new Error("잔액이 요청액보다 적어요"); t.update("users", u.id, { balance: (u.balance || 0) - r.amount }); }
       t.update("requests", req.id, { status: "done", doneAt: nowIso() });
-      t.set("txns", uid(), { type: r.type, buyerId: u.id, buyerName: u.name, amount: r.amount, at: nowIso() });
+      t.set("txns", uid(), { type: r.type, buyerId: u.id, buyerName: u.name, amount: r.amount, at: nowIso(), ...(r.cashout ? { cashout: true } : {}) });
     });
-    toast(r.type === "refund" ? "충전 취소 완료 — 잔액에서 뺐어요" : "승인 완료");
+    toast(r.cashout ? "현금 환전 완료 — 잔액에서 뺐어요" : r.type === "refund" ? "충전 취소 완료 — 잔액에서 뺐어요" : "승인 완료");
   } catch (e) { toast(e.message || "실패"); }
 }
 $("#aTopupGo").onclick = async () => {
